@@ -66,3 +66,7 @@ src/db.js         esquema SQLite e configurações padrão
 public/           interface web (JavaScript puro)
 test/             testes do chatbot (npm test)
 ```
+
+## Outros projetos neste repositório
+
+- [`nfse/`](nfse/README.md): **Forvant NFS-e**, SaaS de emissão de NFS-e pelo Padrão Nacional (Sefin Nacional).
