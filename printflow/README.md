@@ -30,6 +30,14 @@ npm run build     # checa tipos (tsc) e gera /dist
 npm run preview   # serve o build em http://localhost:4173
 ```
 
+### Versão em um único arquivo HTML
+
+```bash
+npm run build:html   # gera dist-html/printflow-demo.html (~1 MB, JS e CSS embutidos)
+```
+
+Abre com duplo clique, sem servidor e sem `npm install` para quem só vai ver a demo. Usa roteamento em memória (a URL não muda ao navegar). O arquivo já gerado está versionado em `dist-html/`.
+
 O `/dist` é um SPA estático. Em hospedagens (Netlify, Vercel, S3 + CloudFront, Nginx), configure o *fallback* de rotas para `index.html`.
 
 ---

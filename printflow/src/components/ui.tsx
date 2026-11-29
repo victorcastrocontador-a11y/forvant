@@ -107,8 +107,11 @@ export function CardHeader({ title, subtitle, icon: Icon, action, iconClass }: {
 
 /* ---------------- Form controls ---------------- */
 
+/** Largura total, a menos que o chamador defina uma largura própria (evita conflito w-full × w-40). */
+const widthOf = (c?: string) => (c && /(^|\s)w-/.test(c) ? '' : 'w-full');
+
 const inputBase =
-  'w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-ink placeholder:text-ink-muted transition focus:border-royal-500 focus:outline-none focus:ring-4 focus:ring-royal-500/10 disabled:bg-slate-50';
+  'rounded-xl border border-slate-200 bg-white px-3 text-sm text-ink placeholder:text-ink-muted transition focus:border-royal-500 focus:outline-none focus:ring-4 focus:ring-royal-500/10 disabled:bg-slate-50';
 
 export function Field({ label, error, hint, children, required, className }: { label: string; error?: string; hint?: string; children: ReactNode; required?: boolean; className?: string }) {
   return (
@@ -123,19 +126,19 @@ export function Field({ label, error, hint, children, required, className }: { l
 }
 
 export function Input({ className, invalid, ...rest }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
-  return <input {...rest} className={cls(inputBase, 'h-10', invalid && 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/10', className)} />;
+  return <input {...rest} className={cls(inputBase, widthOf(className), 'h-10', invalid && 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/10', className)} />;
 }
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select {...rest} className={cls(inputBase, 'h-10 pr-8', className)}>
+    <select {...rest} className={cls(inputBase, widthOf(className), 'h-10 pr-8', className)}>
       {children}
     </select>
   );
 }
 
 export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...rest} className={cls(inputBase, 'min-h-[88px] py-2.5', className)} />;
+  return <textarea {...rest} className={cls(inputBase, 'w-full min-h-[88px] py-2.5', className)} />;
 }
 
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {

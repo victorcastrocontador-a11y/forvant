@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "build:html": "tsc -b && vite build --mode html && node scripts/inline-html.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.83.0",

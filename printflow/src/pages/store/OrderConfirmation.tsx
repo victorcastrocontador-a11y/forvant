@@ -37,7 +37,7 @@ export default function OrderConfirmation() {
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 font-bold"><QrCode className="h-4 w-4" /> Pague {money(o.total)} via Pix</p>
                 <p className="mt-1 break-all rounded-lg bg-white p-2 font-mono text-[11px] text-ink-soft">{pixCode}</p>
-                <Button size="sm" variant="secondary" className="mt-2" icon={Copy} onClick={() => { navigator.clipboard?.writeText(pixCode); toast.success('Código Pix copiado'); }}>Copiar código</Button>
+                <Button size="sm" variant="secondary" className="mt-2" icon={Copy} onClick={() => { Promise.resolve(navigator.clipboard?.writeText(pixCode)).then(() => toast.success('Código Pix copiado')).catch(() => toast.error('Não foi possível copiar', 'Selecione o código e copie manualmente.')); }}>Copiar código</Button>
               </div>
             </div>
           )}
