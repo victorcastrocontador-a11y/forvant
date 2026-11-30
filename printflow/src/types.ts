@@ -1,7 +1,7 @@
 // Tipos de domínio da demo PrintFlow.
 // Em produção estes tipos seriam compartilhados com o backend (ex.: gerados a partir do schema do banco/OpenAPI).
 
-export type Role = 'admin' | 'atendimento' | 'producao' | 'financeiro' | 'contador';
+export type Role = 'admin' | 'atendimento' | 'producao' | 'financeiro' | 'contador' | 'rh';
 
 export type CommercialStatus =
   | 'Orçamento'
@@ -284,6 +284,9 @@ export interface Payable {
   costCenter?: string;
   notes?: string;
   paymentAccount?: string;
+  /** Conta de passivo baixada no pagamento (padrão: Fornecedores). Ex.: Salários a pagar. */
+  liabilityAccount?: string;
+  payrollImportId?: string;
   /** 'none': sem lançamentos automáticos (ex.: reembolso, já contabilizado); 'paymentOnly': provisão já feita (ex.: compra de ativo). */
   accounting?: 'none' | 'paymentOnly';
   supplier: string;
@@ -366,7 +369,15 @@ export interface Coupon {
 
 export type ProductionRule = 'pagamento' | 'aprovacao' | 'ambos';
 
+export interface Department {
+  name: string;
+  costCenter: string;
+  /** Mão de obra direta: a folha vai para custos de produção. */
+  productive: boolean;
+}
+
 export interface Settings {
+  departments: Department[];
   productionRule: ProductionRule;
   blockedDates: string[];
   cardFeePct: number;
@@ -413,7 +424,7 @@ export interface JournalLine {
 }
 
 export type EntryStatus = 'rascunho' | 'contabilizado' | 'estornado';
-export type EntryOriginType = 'order' | 'receivable' | 'payable' | 'cash' | 'asset' | 'depreciation' | 'manual' | 'opening' | 'closing' | 'reversal' | 'refund' | 'discount';
+export type EntryOriginType = 'order' | 'receivable' | 'payable' | 'cash' | 'asset' | 'depreciation' | 'manual' | 'opening' | 'closing' | 'reversal' | 'refund' | 'discount' | 'payroll';
 
 export interface JournalEntry {
   id: string;
@@ -501,6 +512,145 @@ export interface PriceChange {
   changes: string[];
 }
 
+/* ---------------- RH e folha importada ---------------- */
+
+export type EmployeeStatus = 'Ativo' | 'Afastado' | 'Desligado';
+export type EmploymentBond = 'CLT' | 'Pró-labore' | 'Estágio' | 'Temporário' | 'Autônomo';
+
+export interface Employee {
+  id: string;
+  code: string;
+  name: string;
+  cpf: string;
+  role: string;
+  department: string;
+  costCenter: string;
+  location: string;
+  admittedAt: string;
+  terminatedAt?: string;
+  bond: EmploymentBond;
+  status: EmployeeStatus;
+  bank?: { bank: string; agency: string; account: string };
+  notes: string;
+}
+
+export type PayrollField =
+  | 'competence'
+  | 'code'
+  | 'name'
+  | 'department'
+  | 'costCenter'
+  | 'salaries'
+  | 'overtime'
+  | 'additionals'
+  | 'commissions'
+  | 'benefits'
+  | 'vacation'
+  | 'thirteenth'
+  | 'severance'
+  | 'deductions'
+  | 'charges'
+  | 'provisions'
+  | 'net'
+  | 'gross';
+
+export interface PayrollLayout {
+  id: string;
+  name: string;
+  office: string;
+  /** Campo → nome da coluna no arquivo. */
+  mapping: Partial<Record<PayrollField, string>>;
+  signature: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface PayrollRow {
+  line: number;
+  employeeId?: string;
+  code: string;
+  name: string;
+  department: string;
+  costCenter: string;
+  salaries: number;
+  overtime: number;
+  additionals: number;
+  commissions: number;
+  benefits: number;
+  vacation: number;
+  thirteenth: number;
+  severance: number;
+  deductions: number;
+  charges: number;
+  provisions: number;
+  gross: number;
+  net: number;
+}
+
+export type PayrollStatus = 'Arquivo recebido' | 'Em validação' | 'Com inconsistências' | 'Aguardando aprovação' | 'Importado' | 'Contabilizado' | 'Estornado';
+
+export interface PayrollTotals {
+  gross: number;
+  deductions: number;
+  charges: number;
+  benefits: number;
+  provisions: number;
+  net: number;
+  /** Total bruto − descontos + encargos + provisões (fórmula do layout). */
+  expected: number;
+  employees: number;
+}
+
+export interface PayrollImport {
+  id: string;
+  competence: string; // AAAA-MM
+  fileName: string;
+  fileHash: string;
+  office: string;
+  layoutName?: string;
+  importedAt: string;
+  importedBy: string;
+  status: PayrollStatus;
+  rows: PayrollRow[];
+  errors: { line: number; message: string }[];
+  totals: PayrollTotals;
+  informedTotal?: number;
+  diff?: number;
+  approvedBy?: string;
+  approvedAt?: string;
+  postedBy?: string;
+  postedAt?: string;
+  entryId?: string;
+  batchId?: string;
+  supersedes?: string;
+  justification?: string;
+  reversal?: { at: string; by: string; reason: string; entryId?: string };
+  log: { at: string; by: string; status: PayrollStatus; note?: string }[];
+}
+
+export interface Payslip {
+  id: string;
+  employeeId: string;
+  competence: string;
+  fileName: string;
+  sizeKb: number;
+  uploadedAt: string;
+  uploadedBy: string;
+  origin: string;
+  /** Versões anteriores preservadas na substituição. */
+  previous: { fileName: string; uploadedAt: string; uploadedBy: string; reason: string }[];
+}
+
+export interface PayrollConfig {
+  grouping: 'competencia' | 'centroCusto' | 'colaborador';
+  tolerance: number;
+  generatePayables: boolean;
+  debit: { salaries: { productive: string; admin: string }; charges: { productive: string; admin: string }; benefits: string; provisions: string };
+  credit: { net: string; withholdings: string; charges: string; benefits: string; provisions: string };
+  layouts: PayrollLayout[];
+  offices: string[];
+}
+
 export interface DbState {
   version: number;
   categories: Category[];
@@ -526,6 +676,10 @@ export interface DbState {
   accountingMap: AccountingMap;
   audit: AuditLog[];
   priceHistory: PriceChange[];
+  employees: Employee[];
+  payrollImports: PayrollImport[];
+  payslips: Payslip[];
+  payrollConfig: PayrollConfig;
   sessionCustomerId: string | null;
   adminUserId: string;
 }

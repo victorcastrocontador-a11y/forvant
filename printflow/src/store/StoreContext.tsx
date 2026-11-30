@@ -13,6 +13,10 @@ import type {
   Coupon,
   Customer,
   DbState,
+  Employee,
+  PayrollConfig,
+  PayrollField,
+  PayrollImport,
   FinanceStatus,
   ItemConfig,
   JournalLine,
@@ -31,7 +35,8 @@ import { createSeed, SEED_VERSION } from '../data/seed';
 import { addBusinessDays, addDays, isoDate, money, parseDate, today, uid } from '../lib/format';
 import { calculatePrice, checkCoupon, couponDiscount } from '../lib/pricing';
 import { accumulatedOf, closingChecks, closingSimulation, findEntry, monthChecks, post, reverse, round2, runDepreciation } from '../lib/accounting';
-import { postDiscount, postPayableAccrual, postPayablePayment, postReceipt, postReceivableAccrual, postRefund, postSale, reversePayableAccrual, reverseSale } from '../lib/postings';
+import { buildRows, fileHash, headerSignature, parseCsv } from '../lib/payroll';
+import { payrollPayables, postPayroll, postDiscount, postPayableAccrual, postPayablePayment, postReceipt, postReceivableAccrual, postRefund, postSale, reversePayableAccrual, reverseSale } from '../lib/postings';
 
 /**
  * Store global da demo, persistido em LocalStorage.
@@ -64,6 +69,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   producao: 'Produção',
   financeiro: 'Financeiro',
   contador: 'Contabilidade',
+  rh: 'Recursos Humanos',
 };
 
 const ACCOUNTING_REPORTS = ['lancamentos', 'razao', 'balancete', 'balanco', 'dre', 'patrimonio'];
@@ -73,8 +79,9 @@ export const ROLE_ACCESS: Record<Role, string[] | 'all'> = {
   admin: 'all',
   atendimento: ['dashboard', 'pedidos', 'orcamentos', 'whatsapp', 'clientes', 'produtos', 'artes', 'producao'],
   producao: ['dashboard', 'pedidos', 'artes', 'producao'],
-  financeiro: ['dashboard', 'pedidos', 'clientes', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', ...ACCOUNTING_REPORTS],
-  contador: ['dashboard', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', 'plano-de-contas', 'fechamento', 'auditoria', ...ACCOUNTING_REPORTS],
+  financeiro: ['dashboard', 'pedidos', 'clientes', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', ...ACCOUNTING_REPORTS, 'folha', 'relatorios-rh'],
+  contador: ['dashboard', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', 'plano-de-contas', 'fechamento', 'auditoria', ...ACCOUNTING_REPORTS, 'folha', 'relatorios-rh'],
+  rh: ['dashboard', 'colaboradores', 'folha', 'holerites', 'relatorios-rh'],
 };
 
 export function canAccess(role: Role, key: string) {
@@ -84,8 +91,25 @@ export function canAccess(role: Role, key: string) {
 
 /** Ações contábeis críticas (fechar/reabrir período, encerrar exercício, editar plano de contas). */
 export const canCloseBooks = (role: Role) => role === 'admin' || role === 'contador';
+/** RH e folha (seção 24.10). */
+export const canSeePersonal = (role: Role) => role === 'admin' || role === 'rh';
+export const canSeePayslips = (role: Role) => role === 'admin' || role === 'rh';
+export const canImportPayroll = (role: Role) => role === 'admin' || role === 'rh' || role === 'contador';
+export const canApprovePayroll = (role: Role) => role === 'admin' || role === 'contador';
 /** Produção não vê valores financeiros sensíveis. */
 export const canSeeMoney = (role: Role) => role !== 'producao';
+
+export interface PayrollReceiveInput {
+  competence: string;
+  fileName: string;
+  content: string;
+  office: string;
+  mapping: Partial<Record<PayrollField, string>>;
+  layoutName?: string;
+  saveLayoutName?: string;
+  informedTotal?: number;
+  justification?: string;
+}
 
 /** Status financeiro efetivo: pendente com vencimento passado vira "Atrasado". */
 export function effectiveStatus(s: { status: FinanceStatus; dueDate: string }): FinanceStatus {
@@ -950,6 +974,185 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
         audit(d, 'Contabilidade', 'Encerramento estornado', `Exercício ${year} — ${reason}`);
       }),
     logExport: (what: string) => commit((d) => audit(d, 'Relatórios', 'Exportação', what)),
+
+    // ---------- RH: colaboradores ----------
+    // TODO(LGPD): dados pessoais criptografados em repouso, acesso por função e log de visualização no servidor.
+    saveEmployee: (e: Employee) =>
+      commit((d) => {
+        if (!canSeePersonal(me().role)) throw new Error('Somente RH ou Administrador podem alterar colaboradores.');
+        if (d.employees.some((x) => x.code === e.code && x.id !== e.id)) throw new Error('Já existe colaborador com esta matrícula.');
+        const i = d.employees.findIndex((x) => x.id === e.id);
+        if (i >= 0) {
+          const before = d.employees[i];
+          const diff = (['name', 'role', 'department', 'costCenter', 'status', 'bond', 'terminatedAt', 'cpf', 'location'] as const)
+            .filter((k) => (before[k] ?? '') !== (e[k] ?? ''))
+            .map((k) => (k === 'cpf' ? 'CPF alterado' : `${k}: ${before[k] ?? '—'} → ${e[k] ?? '—'}`));
+          if (JSON.stringify(before.bank) !== JSON.stringify(e.bank)) diff.push('dados bancários alterados');
+          d.employees[i] = e;
+          audit(d, 'RH', 'Colaborador alterado', `${e.code} ${e.name}${diff.length ? ` — ${diff.join('; ')}` : ''}`);
+        } else {
+          d.employees.push({ ...e, id: uid('e') });
+          audit(d, 'RH', 'Colaborador cadastrado', `${e.code} ${e.name} — ${e.department}`);
+        }
+      }),
+    /** Registro de visualização de dados pessoais (CPF, dados bancários). */
+    logPersonalView: (employeeId: string, what: string) =>
+      commit((d) => {
+        if (!canSeePersonal(me().role)) throw new Error('Sem permissão para dados pessoais.');
+        const e = d.employees.find((x) => x.id === employeeId);
+        audit(d, 'RH', 'Visualização de dados pessoais', `${e?.code} ${e?.name} — ${what}`);
+      }),
+
+    // ---------- RH: folha importada ----------
+    receivePayroll: (input: PayrollReceiveInput): PayrollImport => {
+      let created: PayrollImport | null = null;
+      commit((d) => {
+        if (!canImportPayroll(me().role)) throw new Error('Sem permissão para importar a folha.');
+        const hash = fileHash(input.content);
+        const dupFile = d.payrollImports.find((x) => x.fileHash === hash && x.status !== 'Estornado');
+        if (dupFile) throw new Error(`Este arquivo já foi importado (${dupFile.fileName}, competência ${dupFile.competence.split('-').reverse().join('/')}).`);
+        const official = d.payrollImports.find((x) => x.competence === input.competence && ['Aguardando aprovação', 'Importado', 'Contabilizado'].includes(x.status));
+        if (official) {
+          if (!input.justification || input.justification.trim().length < 10) throw new Error('Já existe folha para esta competência. Informe uma justificativa (mín. 10 caracteres).');
+          if (!canApprovePayroll(me().role)) throw new Error('Segunda folha na mesma competência exige autorização de Administrador ou Contabilidade.');
+        }
+        const parsed = parseCsv(input.content);
+        if (!parsed.headers.length || !parsed.rows.length) throw new Error('Arquivo vazio ou sem linhas de dados.');
+        const res = buildRows(parsed, input.mapping, { competence: input.competence, employees: d.employees, departments: d.settings.departments, tolerance: d.payrollConfig.tolerance });
+        const errors = [...res.errors];
+        const diff = input.informedTotal !== undefined ? round2(res.totals.expected - input.informedTotal) : undefined;
+        if (diff !== undefined && Math.abs(diff) > d.payrollConfig.tolerance) errors.push({ line: 0, message: `Total geral (bruto − descontos + encargos + provisões) ${money(res.totals.expected)} difere do informado pelo escritório em ${money(diff)}.` });
+        const prev = d.payrollImports.filter((x) => x.competence === input.competence).sort((a, b) => b.importedAt.localeCompare(a.importedAt))[0];
+        const now = nowIso();
+        const status = errors.length ? 'Com inconsistências' : 'Aguardando aprovação';
+        const imp: PayrollImport = {
+          id: uid('pi'),
+          competence: input.competence,
+          fileName: input.fileName,
+          fileHash: hash,
+          office: input.office,
+          layoutName: input.saveLayoutName || input.layoutName,
+          importedAt: now,
+          importedBy: actor(),
+          status,
+          rows: res.rows,
+          errors,
+          totals: res.totals,
+          informedTotal: input.informedTotal,
+          diff,
+          supersedes: prev?.id,
+          justification: input.justification?.trim() || undefined,
+          log: [
+            { at: now, by: actor(), status: 'Arquivo recebido', note: input.fileName },
+            { at: now, by: 'Sistema', status: 'Em validação', note: `${parsed.rows.length} linha(s) lidas` },
+            { at: now, by: 'Sistema', status, note: errors.length ? `${errors.length} inconsistência(s)` : 'Totais conferidos' },
+          ],
+        };
+        d.payrollImports.unshift(imp);
+        if (input.saveLayoutName) {
+          const sig = headerSignature(parsed.headers);
+          d.payrollConfig.layouts = [...d.payrollConfig.layouts.filter((l) => l.name !== input.saveLayoutName), { id: uid('lay'), name: input.saveLayoutName, office: input.office, mapping: input.mapping, signature: sig, createdAt: now, createdBy: actor() }];
+        }
+        if (!d.payrollConfig.offices.includes(input.office)) d.payrollConfig.offices.push(input.office);
+        audit(d, 'Folha', 'Arquivo importado', `${input.fileName} — competência ${input.competence} — ${status}${imp.justification ? ` — justificativa: ${imp.justification}` : ''}`);
+        created = imp;
+      });
+      return created as unknown as PayrollImport;
+    },
+    approvePayroll: (id: string) =>
+      commit((d) => {
+        if (!canApprovePayroll(me().role)) throw new Error('Aprovação exige perfil Contabilidade ou Administrador.');
+        const imp = d.payrollImports.find((x) => x.id === id);
+        if (!imp || imp.status !== 'Aguardando aprovação') throw new Error('Somente folhas aguardando aprovação podem ser aprovadas.');
+        imp.status = 'Importado';
+        imp.approvedBy = actor();
+        imp.approvedAt = nowIso();
+        imp.log.push({ at: nowIso(), by: actor(), status: 'Importado', note: 'Aprovada' });
+        audit(d, 'Folha', 'Folha aprovada', `Competência ${imp.competence} — ${imp.fileName}`);
+      }),
+    rejectPayroll: (id: string, reason: string) =>
+      commit((d) => {
+        if (!canApprovePayroll(me().role)) throw new Error('Sem permissão.');
+        if (reason.trim().length < 5) throw new Error('Informe o motivo.');
+        const imp = d.payrollImports.find((x) => x.id === id);
+        if (!imp || imp.status !== 'Aguardando aprovação') return;
+        imp.status = 'Com inconsistências';
+        imp.errors.push({ line: 0, message: `Reprovada: ${reason}` });
+        imp.log.push({ at: nowIso(), by: actor(), status: 'Com inconsistências', note: `Reprovada: ${reason}` });
+        audit(d, 'Folha', 'Folha reprovada', `Competência ${imp.competence} — ${reason}`);
+      }),
+    postPayrollImport: (id: string) =>
+      commit((d) => {
+        if (!canApprovePayroll(me().role)) throw new Error('Contabilização exige perfil Contabilidade ou Administrador.');
+        const imp = d.payrollImports.find((x) => x.id === id);
+        if (!imp || imp.status !== 'Importado') throw new Error('Aprove a folha antes de contabilizar.');
+        const n = d.payrollImports.filter((x) => x.competence === imp.competence && x.batchId).length + 1;
+        imp.batchId = `FOLHA-${imp.competence}-${String(n).padStart(2, '0')}`;
+        imp.postedBy = actor();
+        imp.postedAt = nowIso();
+        const e = postPayroll(d, imp, actor());
+        imp.entryId = e.id;
+        imp.status = 'Contabilizado';
+        imp.log.push({ at: nowIso(), by: actor(), status: 'Contabilizado', note: `Lote ${imp.batchId} — lançamento nº ${e.number}` });
+        if (d.payrollConfig.generatePayables) {
+          const list = payrollPayables(d, imp, () => nextCode(d.payables, 'CP'));
+          list.forEach((p) => d.payables.unshift({ ...p, id: uid('p'), code: nextCode(d.payables, 'CP') }));
+        }
+        log(d, `Folha ${imp.competence} contabilizada (lote ${imp.batchId})`, 'finance');
+        audit(d, 'Folha', 'Folha contabilizada', `Competência ${imp.competence} — lote ${imp.batchId} — lançamento nº ${e.number} — ${money(imp.totals.expected)}`);
+      }),
+    reversePayroll: (id: string, reason: string) =>
+      commit((d) => {
+        if (!canApprovePayroll(me().role)) throw new Error('Estorno exige perfil Contabilidade ou Administrador.');
+        if (reason.trim().length < 10) throw new Error('Informe o motivo do estorno (mín. 10 caracteres).');
+        const imp = d.payrollImports.find((x) => x.id === id);
+        if (!imp || imp.status !== 'Contabilizado' || !imp.entryId) throw new Error('Somente folhas contabilizadas podem ser estornadas.');
+        const paid = d.payables.filter((p) => p.payrollImportId === imp.id && p.status === 'Pago');
+        if (paid.length) throw new Error(`Há ${paid.length} pagamento(s) da folha já realizados. Estorne-os na contabilidade antes.`);
+        const rev = reverse(d, imp.entryId, `folha ${imp.competence}: ${reason}`, actor());
+        d.payables.forEach((p) => {
+          if (p.payrollImportId === imp.id && p.status !== 'Pago') p.status = 'Cancelado';
+        });
+        imp.status = 'Estornado';
+        imp.reversal = { at: nowIso(), by: actor(), reason, entryId: rev?.id };
+        imp.log.push({ at: nowIso(), by: actor(), status: 'Estornado', note: reason });
+        audit(d, 'Folha', 'Folha estornada', `Competência ${imp.competence} — lote ${imp.batchId} — ${reason}`);
+      }),
+    savePayrollConfig: (cfg: PayrollConfig) =>
+      commit((d) => {
+        if (!canApprovePayroll(me().role)) throw new Error('O mapa de contas da folha é validado pela Contabilidade.');
+        d.payrollConfig = cfg;
+        audit(d, 'Folha', 'Mapa de contas da folha', `Agrupamento: ${cfg.grouping}; tolerância ${cfg.tolerance}`);
+      }),
+    deletePayrollLayout: (layoutId: string) =>
+      commit((d) => {
+        d.payrollConfig.layouts = d.payrollConfig.layouts.filter((l) => l.id !== layoutId);
+      }),
+
+    // ---------- RH: holerites ----------
+    // TODO(armazenamento de arquivos): bucket privado, URL assinada de curta duração, retenção conforme política de RH.
+    uploadPayslip: (employeeId: string, competence: string, fileName: string, sizeKb: number, origin: string, reason?: string) =>
+      commit((d) => {
+        if (!canSeePayslips(me().role)) throw new Error('Somente RH ou Administrador podem enviar holerites.');
+        const ex = d.payslips.find((x) => x.employeeId === employeeId && x.competence === competence);
+        const emp = d.employees.find((x) => x.id === employeeId);
+        if (ex) {
+          if (!reason || reason.trim().length < 5) throw new Error('Informe o motivo da substituição.');
+          ex.previous.push({ fileName: ex.fileName, uploadedAt: ex.uploadedAt, uploadedBy: ex.uploadedBy, reason });
+          Object.assign(ex, { fileName, sizeKb, uploadedAt: nowIso(), uploadedBy: actor(), origin });
+          audit(d, 'RH', 'Holerite substituído', `${emp?.code} ${emp?.name} — ${competence} — ${reason}`);
+        } else {
+          d.payslips.push({ id: uid('hs'), employeeId, competence, fileName, sizeKb, uploadedAt: nowIso(), uploadedBy: actor(), origin, previous: [] });
+          audit(d, 'RH', 'Holerite recebido', `${emp?.code} ${emp?.name} — ${competence} — ${fileName}`);
+        }
+      }),
+    viewPayslip: (id: string) =>
+      commit((d) => {
+        if (!canSeePayslips(me().role)) throw new Error('Sem permissão para holerites.');
+        const h = d.payslips.find((x) => x.id === id);
+        const emp = d.employees.find((x) => x.id === h?.employeeId);
+        audit(d, 'RH', 'Holerite visualizado', `${emp?.code} ${emp?.name} — ${h?.competence}`);
+      }),
 
     // ---------- Usuários / Configurações ----------
     setAdminUser: (id: string) =>

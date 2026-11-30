@@ -1,6 +1,6 @@
 # PrintFlow — demo de gráfica online
 
-Demo navegável de um sistema completo para gráfica: **loja online com calculadora de preços**, **checkout**, **área do cliente** e **backoffice** com pedidos, orçamentos, atendimento WhatsApp simulado, produção, artes, clientes, produtos, regras de preço e **módulo financeiro próprio** integrado aos pedidos e **módulo contábil e patrimonial** em partidas dobradas (diário, razão, balancete, balanço, DRE, depreciação, fechamento mensal e zeramento anual) — cobrindo a especificação do MVP v0.1.
+Demo navegável de um sistema completo para gráfica: **loja online com calculadora de preços**, **checkout**, **área do cliente** e **backoffice** com pedidos, orçamentos, atendimento WhatsApp simulado, produção, artes, clientes, produtos, regras de preço e **módulo financeiro próprio** integrado aos pedidos e **módulo contábil e patrimonial** em partidas dobradas (diário, razão, balancete, balanço, DRE, depreciação, fechamento mensal e zeramento anual) e **RH com folha importada do escritório contábil** — cobrindo a especificação do MVP v0.1, incluindo as seções 20 e 24.
 
 Roda 100% no navegador: sem backend, sem APIs externas. Todos os dados são fictícios e as alterações ficam salvas no **LocalStorage**.
 
@@ -54,14 +54,15 @@ O `/dist` é um SPA estático. Em hospedagens (Netlify, Vercel, S3 + CloudFront,
 8. No canto superior direito, troque o usuário para **Produção** ou **Financeiro** e veja os menus mudarem.
 9. **Contabilidade** → *Lançamentos*: veja a venda do pedido criado no passo 3 (D Clientes · C Receita de vendas). Crie um lançamento manual desequilibrado para ver o bloqueio e depois estorne um lançamento.
 10. *Patrimônio* → **Calcular depreciação** do mês atual. *Fechamento* → feche o mês anterior e **encerre o exercício anterior** (zeramento). *Balanço* e *Balancete* confirmam que tudo continua batendo.
-11. *Logs de auditoria* mostra cada ação feita acima, com usuário e horário.
-12. *Configurações → Restaurar dados da demo* volta tudo ao estado inicial.
+11. **Recursos humanos**: troque para o perfil *Recursos Humanos* → *Colaboradores* (CPF mascarado; clique no olho para ver — o acesso é auditado) → *Folha importada* → **Importar resumo** → *Usar exemplo com erros* para ver o relatório de linhas inválidas. Troque para *Contabilidade*, abra a folha *Aguardando aprovação*, **Aprovar** e **Contabilizar**: o lote contábil e as contas a pagar de salários, benefícios, FGTS e retenções são gerados, e o comparativo importado × lançado mostra ✓.
+12. *Logs de auditoria* mostra cada ação feita acima, com usuário e horário.
+13. *Configurações → Restaurar dados da demo* volta tudo ao estado inicial.
 
 Contas de cliente de demonstração (qualquer senha): `compras@graodourado.demo`, `livia.moraes@email.demo`, `contato@bemestar.demo`.
 
 Cupons: `PRINT10` (10%), `BEMVINDO` (R$ 20 acima de R$ 100), `FRETEGRATIS` (acima de R$ 150), `CARTAO15` (só cartões de visita), `BLACK25` (expirado — para ver a validação).
 
-Perfis do backoffice: Administrador, Atendimento, Produção, Financeiro e **Contabilidade** (troque no canto superior direito).
+Perfis do backoffice: Administrador, Atendimento, Produção, Financeiro, **Contabilidade** e **Recursos Humanos** (troque no canto superior direito).
 
 ---
 
@@ -87,6 +88,7 @@ printflow/
     │   └── chart.ts             # Estilos compartilhados dos gráficos
     │   ├── accounting.ts        # Plano de contas, partidas dobradas, estorno, relatórios, depreciação, encerramento
     │   ├── postings.ts          # Lançamentos automáticos (venda, recebimento, despesa, reembolso, caixa)
+    │   ├── payroll.ts           # Leitura do CSV da folha, mapeamento, validação e lote contábil
     │   └── csv.ts               # Exportação CSV
     ├── store/StoreContext.tsx   # Estado global + regras de integração + LocalStorage
     ├── hooks/useSimulatedLoading.ts
@@ -108,6 +110,7 @@ printflow/
                                  # Contas a receber, Fluxo de caixa, Relatórios, Usuários, Configurações
                                  # accounting/: Lançamentos, Razão, Balancete, Balanço, DRE, Patrimônio,
                                  #             Fechamento, Plano de contas, Auditoria
+                                 # hr/: Colaboradores, Folha importada, Holerites, Relatórios de RH
 ```
 
 ## Rotas
@@ -118,6 +121,7 @@ printflow/
 | `/carrinho` · `/checkout` · `/pedido-confirmado/:id` | `/admin/clientes` · `/admin/produtos` · `/admin/precos` · `/admin/artes` |
 | `/login` · `/minha-conta` | `/admin/producao` · `/admin/financeiro` · `/admin/contas-a-pagar` |
 | `/meus-pedidos` · `/meus-pedidos/:id` | `/admin/contas-a-receber` · `/admin/fluxo-de-caixa` · `/admin/relatorios` · `/admin/usuarios` · `/admin/configuracoes` · `/admin/auditoria` |
+| | **RH:** `/admin/colaboradores` · `/admin/folha` · `/admin/holerites` · `/admin/relatorios-rh` |
 | | **Contabilidade:** `/admin/lancamentos` · `/admin/razao` · `/admin/balancete` · `/admin/balanco` · `/admin/dre` · `/admin/patrimonio` · `/admin/fechamento` · `/admin/plano-de-contas` |
 
 ---
@@ -184,6 +188,27 @@ Módulo em `src/lib/accounting.ts` (motor) e `src/lib/postings.ts` (lançamentos
 
 > O plano de contas, a depreciação (linear) e os encerramentos são **gerenciais**: devem ser validados pelo contador responsável antes de uso oficial.
 
+## Recursos humanos e folha importada
+
+O sistema **não calcula a folha**: recebe o resumo do escritório contábil, confere, armazena e contabiliza. Código em `src/lib/payroll.ts` e `src/pages/admin/hr/`.
+
+- **Colaboradores:** matrícula, CPF, cargo, departamento, centro de custo, local, admissão/desligamento, vínculo, situação, dados bancários e observações. CPF e dados bancários aparecem mascarados; cada visualização e alteração vai para a auditoria.
+- **Departamentos** ligados aos centros de custo; departamentos *produtivos* lançam a folha em custos de produção (mão de obra direta), os demais em despesas.
+- **Importação do resumo (CSV):** competência, escritório de origem, mapeamento de colunas na primeira importação, layout salvo e reconhecido automaticamente nas próximas, pré-visualização, conferência `bruto − descontos + encargos + provisões` contra o total informado pelo escritório, detecção de arquivo duplicado (hash) e de competência já importada (exige justificativa e autorização da Contabilidade), relatório de linhas com erro.
+- **Estados:** Arquivo recebido → Em validação → Com inconsistências / Aguardando aprovação → Importado → Contabilizado → Estornado. Nada é contabilizado sem aprovação; folha aprovada não é editada (correção por novo arquivo).
+- **Contabilização:** lote com competência, arquivo, escritório, centro de custo, usuário e identificador (`FOLHA-AAAA-MM-nn`), agrupado por competência, centro de custo ou colaborador. Gera contas a pagar de salários líquidos, benefícios, FGTS e retenções; o pagamento baixa o passivo correspondente.
+
+  | Débito | Crédito |
+  |---|---|
+  | Salários (custo ou despesa) · Encargos · Benefícios · Provisão de férias e 13º | Salários a pagar · Tributos e retenções · Encargos a recolher · Benefícios a pagar · Provisões |
+
+- **Estorno** com motivo obrigatório, mantendo o lançamento original; bloqueado se algum compromisso da folha já foi pago.
+- **Holerites (PDF):** associação automática pela matrícula no nome do arquivo, substituição com motivo e versões anteriores preservadas, visualização registrada na auditoria.
+- **Relatórios:** folha por competência, por departamento e centro de custo, custos de pessoal por período, encargos e provisões, colaboradores ativos/afastados/desligados, holerites por competência, importado × contabilizado e folhas com inconsistências.
+- **Permissões:** RH cadastra e importa; Contabilidade valida o mapa de contas, aprova e contabiliza; Financeiro consulta valores; Produção e Atendimento não acessam salários, holerites nem dados pessoais.
+
+> XLSX e lotes .zip de holerites exigem leitura no servidor (não incluída na demo: use CSV e PDFs). Fórmula de conferência e mapa de contas devem ser homologados com o escritório e o contador.
+
 ---
 
 ## Funcionalidades simuladas nesta demo
@@ -225,6 +250,6 @@ Os pontos estão marcados no código com `TODO(...)`:
 
 ## Dados mockados
 
-12 produtos · 8 categorias · 17 pedidos (15 pedidos + 2 orçamentos) · 10 clientes · 8 conversas de WhatsApp · 15 contas a receber · 8 contas a pagar · 6 artes · 5 usuários · 38 movimentos de caixa · 6 bens patrimoniais · ~175 lançamentos contábeis (exercício anterior + atual) · 6 cupons. Nomes, telefones (`(11) 98000-xxxx`) e e-mails (`*.demo`) são fictícios. As datas são relativas ao primeiro acesso, para a demo sempre parecer atual.
+12 produtos · 8 categorias · 17 pedidos (15 pedidos + 2 orçamentos) · 10 clientes · 8 conversas de WhatsApp · 15 contas a receber · 8 contas a pagar · 6 artes · 5 usuários · 38 movimentos de caixa · 6 bens patrimoniais · ~200 lançamentos contábeis (exercício anterior + atual) · 6 cupons · 9 colaboradores · 5 importações de folha (contabilizada, estornada/substituída, com inconsistências e aguardando aprovação) · 16 holerites. CPFs são fictícios e inválidos. Nomes, telefones (`(11) 98000-xxxx`) e e-mails (`*.demo`) são fictícios. As datas são relativas ao primeiro acesso, para a demo sempre parecer atual.
 
 Identidade visual e ilustrações foram criadas para esta demo (SVG próprio, sem imagens externas). A única dependência de rede opcional é a fonte *Plus Jakarta Sans* do Google Fonts; sem internet, a interface usa a fonte do sistema.

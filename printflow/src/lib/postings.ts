@@ -1,5 +1,7 @@
-import type { DbState, LedgerEntry, Order, Payable, Receivable } from '../types';
-import { findEntry, post, reverse, round2, competenceOf } from './accounting';
+import type { DbState, LedgerEntry, Order, Payable, PayrollImport, Receivable } from '../types';
+import { payrollLines } from './payroll';
+import { isoDate as _iso } from './format';
+import { findEntry, monthEnd, post, reverse, round2, competenceOf } from './accounting';
 
 /**
  * Lançamentos automáticos (integração financeiro → contabilidade).
@@ -136,7 +138,7 @@ export function postPayablePayment(d: DbState, p: Payable, user: string, mode: M
       competence: competenceOf(p.paidAt ?? new Date().toISOString()),
       history: `Pagamento ${p.code} — ${p.supplier}`,
       lines: [
-        { account: m.suppliers, debit: p.amount, credit: 0, costCenter: p.costCenter },
+        { account: p.liabilityAccount ?? m.suppliers, debit: p.amount, credit: 0, costCenter: p.costCenter },
         { account: p.paymentAccount ?? m.cash.pix, debit: 0, credit: p.amount, costCenter: p.costCenter },
       ],
       origin: { type: 'payable', id: p.id, label: p.code, kind: 'payment' },
@@ -189,4 +191,60 @@ export function postCashMovement(d: DbState, l: LedgerEntry, user: string, mode:
     },
     mode,
   );
+}
+
+/* ---------------- Folha importada ---------------- */
+
+
+/** Lote contábil da folha aprovada (competência = último dia do mês). */
+export function postPayroll(d: DbState, imp: PayrollImport, user: string, mode: Mode = 'auto') {
+  const [y, m] = imp.competence.split('-');
+  return post(
+    d,
+    {
+      competence: monthEnd(imp.competence),
+      history: `Folha de pagamento ${m}/${y} — ${imp.totals.employees} colaborador(es) — ${imp.office} — lote ${imp.batchId}`,
+      lines: payrollLines(imp, d.payrollConfig, d.settings.departments),
+      origin: { type: 'payroll', id: imp.id, label: `Folha ${m}/${y}`, kind: 'payroll' },
+      document: imp.fileName,
+      attachment: imp.fileName,
+      user,
+      createdAt: imp.postedAt,
+    },
+    mode,
+  );
+}
+
+/** Compromissos financeiros gerados pela folha (a provisão já está no lote; o pagamento baixa o passivo). */
+export function payrollPayables(d: DbState, imp: PayrollImport, nextCode: () => string): Payable[] {
+  const c = d.payrollConfig.credit;
+  const [y, m] = imp.competence.split('-').map(Number);
+  const due = (day: number) => {
+    return _iso(new Date(y, m, day)); // dia do mês seguinte à competência
+  };
+  const label = `${String(m).padStart(2, '0')}/${y}`;
+  const items: [string, string, number, string, string][] = [
+    ['Folha — salários líquidos', `Salários líquidos ${label}`, imp.totals.net, c.net, due(5)],
+    ['Operadora de benefícios (VR/VT)', `Benefícios ${label}`, imp.totals.benefits, c.benefits, due(1)],
+    ['FGTS Digital', `FGTS ${label}`, imp.totals.charges, c.charges, due(20)],
+    ['Receita Federal (DCTFWeb/DAS)', `INSS e IRRF retidos ${label}`, imp.totals.deductions, c.withholdings, due(20)],
+  ];
+  return items
+    .filter(([, , v]) => v > 0)
+    .map(([supplier, description, amount, liabilityAccount, dueDate]) => ({
+      id: `p-${imp.id}-${liabilityAccount}`,
+      code: nextCode(),
+      supplier,
+      category: 'Salários e pró-labore' as const,
+      description,
+      amount,
+      dueDate,
+      recurrence: 'Única' as const,
+      status: 'Pendente' as const,
+      createdAt: imp.postedAt ?? new Date().toISOString(),
+      accounting: 'paymentOnly' as const,
+      liabilityAccount,
+      payrollImportId: imp.id,
+      notes: `Gerado pela folha ${label} (lote ${imp.batchId})`,
+    }));
 }

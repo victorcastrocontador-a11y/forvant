@@ -38,6 +38,10 @@ import Dre from './pages/admin/accounting/Dre';
 import Assets from './pages/admin/accounting/Assets';
 import Closing from './pages/admin/accounting/Closing';
 import Audit from './pages/admin/accounting/Audit';
+import Employees from './pages/admin/hr/Employees';
+import Payroll from './pages/admin/hr/Payroll';
+import Payslips from './pages/admin/hr/Payslips';
+import HrReports from './pages/admin/hr/HrReports';
 
 export default function App() {
   return (
@@ -82,6 +86,10 @@ export default function App() {
         <Route path="patrimonio" element={<Assets />} />
         <Route path="fechamento" element={<Closing />} />
         <Route path="auditoria" element={<Audit />} />
+        <Route path="colaboradores" element={<Employees />} />
+        <Route path="folha" element={<Payroll />} />
+        <Route path="holerites" element={<Payslips />} />
+        <Route path="relatorios-rh" element={<HrReports />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Route>
     </Routes>

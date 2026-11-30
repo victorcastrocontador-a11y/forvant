@@ -56,7 +56,7 @@ export default function Closing() {
                   const st = db.periods[m]?.status === 'fechado' || isYearClosed(db, y) ? 'fechado' : m > ym(t) ? 'futuro' : 'aberto';
                   return (
                     <button key={m} onClick={() => setSel(m)} className={cls('rounded-xl border-2 p-2 text-center text-xs transition', sel === m ? 'border-royal-600' : 'border-transparent', st === 'fechado' ? 'bg-slate-100 text-ink-soft' : st === 'futuro' ? 'bg-white text-ink-muted ring-1 ring-slate-100' : 'bg-emerald-50 text-emerald-800')}>
-                      <span className="block font-bold capitalize">{monthLabel(m).split(' ')[0]}</span>
+                      <span className="block font-bold">{monthLabel(m).split(' ')[0]}</span>
                       <span className="flex items-center justify-center gap-1 text-[10px]">{st === 'fechado' ? <><Lock className="h-3 w-3" />fechado</> : st === 'futuro' ? '—' : <><LockOpen className="h-3 w-3" />aberto</>}</span>
                     </button>
                   );
@@ -80,7 +80,7 @@ export default function Closing() {
             <div className="mt-5">
               <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-muted">Histórico</p>
               <ul className="space-y-1.5 text-xs text-ink-soft">
-                {[...p.log].reverse().map((l, i) => <li key={i}><b className="capitalize">{l.action}</b> em {fmtDateTime(l.at)} por {l.by}{l.reason && ` — ${l.reason}`}</li>)}
+                {[...p.log].reverse().map((l, i) => <li key={i}><b >{l.action}</b> em {fmtDateTime(l.at)} por {l.by}{l.reason && ` — ${l.reason}`}</li>)}
               </ul>
             </div>
           ) : null}

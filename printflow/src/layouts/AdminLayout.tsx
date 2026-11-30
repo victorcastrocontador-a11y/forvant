@@ -33,6 +33,10 @@ import {
   Network,
   Scale,
   ShieldCheck,
+  Contact,
+  FileSpreadsheet,
+  FileLock2,
+  PieChart,
   type LucideIcon,
 } from 'lucide-react';
 import { Logo } from '../components/ProductArt';
@@ -58,6 +62,7 @@ export function useAdminMenu() {
   // Meses já terminados que ainda estão abertos (a fechar)
   const now = new Date();
   const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const payrollPending = db.payrollImports.filter((x) => ['Aguardando aprovação', 'Importado'].includes(x.status)).length;
   const pendingClose = Array.from({ length: 12 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - 1 - i, 1);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -98,6 +103,15 @@ export function useAdminMenu() {
         { key: 'patrimonio', to: '/admin/patrimonio', label: 'Patrimônio', icon: Landmark },
         { key: 'fechamento', to: '/admin/fechamento', label: 'Fechamento', icon: Lock, badge: pendingClose },
         { key: 'plano-de-contas', to: '/admin/plano-de-contas', label: 'Plano de contas', icon: Network },
+      ],
+    },
+    {
+      title: 'Recursos humanos',
+      items: [
+        { key: 'colaboradores', to: '/admin/colaboradores', label: 'Colaboradores', icon: Contact },
+        { key: 'folha', to: '/admin/folha', label: 'Folha importada', icon: FileSpreadsheet, badge: payrollPending },
+        { key: 'holerites', to: '/admin/holerites', label: 'Holerites', icon: FileLock2 },
+        { key: 'relatorios-rh', to: '/admin/relatorios-rh', label: 'Relatórios de RH', icon: PieChart },
       ],
     },
     {
