@@ -2,16 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowUpCircle, CheckCircle2, FileCheck2, Paperclip, Pencil, Plus, Repeat, Search, Trash2, Upload } from 'lucide-react';
 import type { ExpenseCategory, FinanceStatus, Payable, Recurrence } from '../../types';
-import { effectiveStatus, useStore } from '../../store/StoreContext';
+import { attempt, effectiveStatus, useStore } from '../../store/StoreContext';
 import { Button, Card, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Table, Tabs, Tooltip } from '../../components/ui';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { addDays, fmtDate, isoDate, money, today } from '../../lib/format';
 
-const EXPENSE_CATEGORIES: ExpenseCategory[] = ['Papel e materiais', 'Acabamentos', 'Produção', 'Frete', 'Energia', 'Manutenção', 'Marketing', 'Sistemas', 'Outros'];
+const EXPENSE_CATEGORIES: ExpenseCategory[] = ['Papel e materiais', 'Acabamentos', 'Produção', 'Frete', 'Energia', 'Manutenção', 'Marketing', 'Sistemas', 'Salários e pró-labore', 'Taxas de pagamento', 'Outros'];
 const RECURRENCES: Recurrence[] = ['Única', 'Semanal', 'Mensal', 'Anual'];
 
-type Draft = Pick<Payable, 'supplier' | 'category' | 'description' | 'amount' | 'dueDate' | 'recurrence'> & { id?: string; orderId?: string; receipt?: string };
+type Draft = Pick<Payable, 'supplier' | 'category' | 'description' | 'amount' | 'dueDate' | 'recurrence'> & { id?: string; orderId?: string; receipt?: string; costCenter?: string; notes?: string };
 
 export default function Payables() {
   const { db, api } = useStore();
@@ -24,6 +24,7 @@ export default function Payables() {
   const [err, setErr] = useState<Record<string, string>>({});
   const [pay, setPay] = useState<Payable | null>(null);
   const [receipt, setReceipt] = useState('');
+  const [payAccount, setPayAccount] = useState('1.1.1.02');
   const [del, setDel] = useState<Payable | null>(null);
 
   const newDraft = (): Draft => ({ supplier: '', category: 'Papel e materiais', description: '', amount: 0, dueDate: isoDate(addDays(today(), 7)), recurrence: 'Única' });
@@ -94,7 +95,7 @@ export default function Payables() {
             const o = p.orderId ? db.orders.find((x) => x.id === p.orderId) : undefined;
             return (
               <tr key={p.id}>
-                <td><p className="font-semibold">{p.supplier}</p><p className="text-xs text-ink-muted">{p.code}</p></td>
+                <td><p className="font-semibold">{p.supplier}</p><p className="text-xs text-ink-muted">{p.code}{p.costCenter && ` · ${p.costCenter}`}</p>{p.notes && <p className="max-w-[180px] truncate text-[10px] text-ink-muted" title={p.notes}>{p.notes}</p>}</td>
                 <td><span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs">{p.category}</span></td>
                 <td className="max-w-[200px]"><p className="truncate text-ink-soft">{p.description}</p>{o && <p className="text-xs text-royal-600">Pedido #{o.number}</p>}</td>
                 <td className="font-semibold">{money(p.amount)}</td>
@@ -124,12 +125,19 @@ export default function Payables() {
             <Field label="Valor (R$)" required error={err.amount}><Input type="number" step="0.01" value={draft.amount || ''} onChange={(e) => setDraft({ ...draft, amount: Number(e.target.value) })} invalid={!!err.amount} /></Field>
             <Field label="Vencimento" required error={err.dueDate}><Input type="date" value={draft.dueDate} onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })} /></Field>
             <Field label="Recorrência"><Select value={draft.recurrence} onChange={(e) => setDraft({ ...draft, recurrence: e.target.value as Recurrence })}>{RECURRENCES.map((r) => <option key={r}>{r}</option>)}</Select></Field>
+            <Field label="Centro de custo">
+              <Select value={draft.costCenter ?? ''} onChange={(e) => setDraft({ ...draft, costCenter: e.target.value || undefined })}>
+                <option value="">Nenhum</option>
+                {db.settings.costCenters.map((c) => <option key={c}>{c}</option>)}
+              </Select>
+            </Field>
             <Field label="Vincular a pedido" hint="Opcional — custo direto de um pedido">
               <Select value={draft.orderId ?? ''} onChange={(e) => setDraft({ ...draft, orderId: e.target.value })}>
                 <option value="">Nenhum</option>
                 {db.orders.filter((o) => o.commercialStatus !== 'Orçamento').map((o) => <option key={o.id} value={o.id}>#{o.number} — {o.customerName}</option>)}
               </Select>
             </Field>
+            <Field label="Observações" className="sm:col-span-2"><Input value={draft.notes ?? ''} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></Field>
             <Field label="Comprovante / nota" className="sm:col-span-2">
               <label className="flex cursor-pointer items-center gap-2 rounded-xl border-2 border-dashed border-slate-200 p-3 text-sm hover:border-royal-300">
                 <Paperclip className="h-4 w-4 text-royal-600" /> {draft.receipt ?? 'Anexar arquivo (simulado)'}
@@ -140,7 +148,13 @@ export default function Payables() {
         )}
       </Modal>
 
-      <Modal open={!!pay} onClose={() => setPay(null)} size="sm" title="Registrar pagamento" subtitle={pay ? `${pay.supplier} · ${money(pay.amount)}` : ''} footer={<><Button variant="outline" onClick={() => setPay(null)}>Voltar</Button><Button variant="success" icon={CheckCircle2} onClick={() => { if (pay) { api.markPayablePaid(pay.id, receipt || undefined); toast.success('Pagamento registrado', pay.recurrence !== 'Única' ? 'Próxima parcela gerada automaticamente.' : 'Saída lançada no caixa.'); } setPay(null); }}>Confirmar pagamento</Button></>}>
+      <Modal open={!!pay} onClose={() => setPay(null)} size="sm" title="Registrar pagamento" subtitle={pay ? `${pay.supplier} · ${money(pay.amount)}` : ''} footer={<><Button variant="outline" onClick={() => setPay(null)}>Voltar</Button><Button variant="success" icon={CheckCircle2} onClick={() => { if (pay) { api.markPayablePaid(pay.id, receipt || undefined, payAccount); toast.success('Pagamento registrado', pay.recurrence !== 'Única' ? 'Próxima parcela gerada automaticamente.' : 'Saída lançada no caixa.'); } setPay(null); }}>Confirmar pagamento</Button></>}>
+        <Field label="Pago com" className="mb-3">
+          <Select value={payAccount} onChange={(e) => setPayAccount(e.target.value)}>
+            <option value="1.1.1.02">Banco conta movimento</option>
+            <option value="1.1.1.01">Caixa (dinheiro)</option>
+          </Select>
+        </Field>
         <label className="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-slate-200 p-4 text-sm hover:border-royal-300">
           {receipt ? <FileCheck2 className="h-5 w-5 text-emerald-600" /> : <Upload className="h-5 w-5 text-royal-600" />}
           {receipt || 'Anexar comprovante (opcional, simulado)'}
@@ -149,7 +163,7 @@ export default function Payables() {
         {pay?.recurrence !== 'Única' && <p className="mt-3 text-xs text-ink-soft">Conta recorrente ({pay?.recurrence}): a próxima será criada automaticamente.</p>}
       </Modal>
 
-      <ConfirmDialog open={!!del} onClose={() => setDel(null)} title="Excluir despesa?" message={<>A conta <b>{del?.code} — {del?.supplier}</b> será removida. Pagamentos já lançados no caixa permanecem no histórico.</>} confirmLabel="Excluir" onConfirm={() => { if (del) { api.deletePayable(del.id); toast.success('Despesa excluída'); } }} />
+      <ConfirmDialog open={!!del} onClose={() => setDel(null)} title="Excluir despesa?" message={<>A conta <b>{del?.code} — {del?.supplier}</b> será removida e a provisão contábil será <b>estornada</b> (o lançamento original é mantido). Contas já pagas não podem ser excluídas.</>} confirmLabel="Excluir" onConfirm={() => { if (del && attempt(() => api.deletePayable(del.id), (m) => toast.error('Não foi possível excluir', m))) toast.success('Despesa excluída', 'Provisão estornada na contabilidade.'); }} />
     </div>
   );
 }

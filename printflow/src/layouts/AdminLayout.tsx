@@ -25,6 +25,14 @@ import {
   Wallet,
   X,
   Search,
+  BookOpen,
+  BookText,
+  Landmark,
+  LineChart,
+  ListChecks,
+  Network,
+  Scale,
+  ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { Logo } from '../components/ProductArt';
@@ -47,6 +55,13 @@ export function useAdminMenu() {
   const pendingArts = db.arts.filter((a) => a.status === 'Aguardando análise').length;
   const quotes = db.orders.filter((o) => o.commercialStatus === 'Orçamento' || o.commercialStatus === 'Aguardando aprovação').length;
   const lateRec = db.receivables.filter((r) => effectiveStatus(r) === 'Atrasado').length;
+  // Meses já terminados que ainda estão abertos (a fechar)
+  const now = new Date();
+  const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const pendingClose = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 1 - i, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }).filter((m) => m < current && db.periods[m]?.status !== 'fechado' && !db.yearCloses.some((y) => !y.reversed && String(y.year) === m.slice(0, 4))).length;
   const sections: { title: string; items: MenuItem[] }[] = [
     {
       title: 'Operação',
@@ -73,9 +88,23 @@ export function useAdminMenu() {
       ],
     },
     {
+      title: 'Contabilidade',
+      items: [
+        { key: 'lancamentos', to: '/admin/lancamentos', label: 'Lançamentos', icon: BookOpen },
+        { key: 'razao', to: '/admin/razao', label: 'Razão', icon: BookText },
+        { key: 'balancete', to: '/admin/balancete', label: 'Balancete', icon: ListChecks },
+        { key: 'balanco', to: '/admin/balanco', label: 'Balanço patrimonial', icon: Scale },
+        { key: 'dre', to: '/admin/dre', label: 'DRE', icon: LineChart },
+        { key: 'patrimonio', to: '/admin/patrimonio', label: 'Patrimônio', icon: Landmark },
+        { key: 'fechamento', to: '/admin/fechamento', label: 'Fechamento', icon: Lock, badge: pendingClose },
+        { key: 'plano-de-contas', to: '/admin/plano-de-contas', label: 'Plano de contas', icon: Network },
+      ],
+    },
+    {
       title: 'Sistema',
       items: [
         { key: 'usuarios', to: '/admin/usuarios', label: 'Usuários', icon: UserCog },
+        { key: 'auditoria', to: '/admin/auditoria', label: 'Logs de auditoria', icon: ShieldCheck },
         { key: 'configuracoes', to: '/admin/configuracoes', label: 'Configurações', icon: Settings },
       ],
     },
@@ -126,13 +155,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           );
         })}
       </nav>
-      <div className="relative m-3 rounded-2xl bg-white/10 p-4 text-xs backdrop-blur">
-        <p className="font-bold">Mais que impressão:</p>
-        <p className="text-white/70">ideias que ganham cor. 🎨</p>
-        <Link to="/" onClick={onNavigate} className="mt-3 flex items-center gap-1.5 font-semibold text-sun-400 hover:underline">
-          <Store className="h-3.5 w-3.5" /> Ver loja online
-        </Link>
-      </div>
+      <Link to="/" onClick={onNavigate} className="relative m-3 flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-semibold text-sun-400 backdrop-blur hover:bg-white/15">
+        <Store className="h-3.5 w-3.5" /> Ver loja online
+      </Link>
     </div>
   );
 }

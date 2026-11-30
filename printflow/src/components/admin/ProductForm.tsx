@@ -7,7 +7,7 @@ import { ProductArt } from '../ProductArt';
 import { useToast } from '../Toast';
 import { uid } from '../../lib/format';
 
-const modeLabel: Record<PriceMode, string> = { fixed: 'Valor fixo', perUnit: 'Por unidade', perM2: 'Por m²', perPage: 'Por página' };
+const modeLabel: Record<PriceMode, string> = { fixed: 'Valor fixo', perUnit: 'Por unidade', perM2: 'Por m²', perPage: 'Por página', percent: '% do subtotal' };
 const lineLabel: Record<PriceLine, string> = { material: 'Material', finish: 'Acabamento', size: 'Tamanho' };
 const qtyModeLabel: Record<QuantityMode, string> = { tiers: 'Faixas de quantidade', area: 'Área (largura x altura)', booklet: 'Páginas x exemplares', free: 'Quantidade livre' };
 
@@ -21,14 +21,14 @@ export function TiersEditor({ p, onChange }: { p: Product; onChange: (p: Product
   const set = (i: number, k: 'qty' | 'price', v: number) => onChange({ ...p, quantityTiers: p.quantityTiers.map((t, j) => (j === i ? { ...t, [k]: v } : t)) });
   return (
     <div>
-      <div className="mb-2 grid grid-cols-[1fr_1fr_36px] gap-2 text-[11px] font-semibold uppercase text-ink-muted">
+      <div className="mb-2 grid grid-cols-[minmax(0,1fr)_1fr_36px] gap-2 text-[11px] font-semibold uppercase text-ink-muted">
         <span>Quantidade</span>
         <span>Adicional (R$)</span>
         <span />
       </div>
       <div className="space-y-2">
         {p.quantityTiers.map((t, i) => (
-          <div key={i} className="grid grid-cols-[1fr_1fr_36px] gap-2">
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_1fr_36px] gap-2">
             <Input type="number" value={t.qty} onChange={(e) => set(i, 'qty', Number(e.target.value))} aria-label="Quantidade da faixa" />
             <Input type="number" step="0.01" value={t.price} onChange={(e) => set(i, 'price', Number(e.target.value))} aria-label="Adicional da faixa" />
             <IconButton icon={Trash2} label="Remover faixa" onClick={() => onChange({ ...p, quantityTiers: p.quantityTiers.filter((_, j) => j !== i) })} />
@@ -48,7 +48,7 @@ export function GroupsEditor({ p, onChange }: { p: Product; onChange: (p: Produc
     <div className="space-y-4">
       {p.optionGroups.map((g, gi) => (
         <div key={g.id} className="rounded-2xl border border-slate-200 p-4">
-          <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_150px_auto_auto_36px] sm:items-center">
+          <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_auto_auto_36px] sm:items-center">
             <Input value={g.label} onChange={(e) => setGroup(gi, { ...g, label: e.target.value })} aria-label="Nome do grupo" className="font-semibold" />
             <Select value={g.line} onChange={(e) => setGroup(gi, { ...g, line: e.target.value as PriceLine })} aria-label="Linha de cálculo">
               {Object.entries(lineLabel).map(([k, v]) => <option key={k} value={k}>Adicional de {v.toLowerCase()}</option>)}
@@ -61,7 +61,7 @@ export function GroupsEditor({ p, onChange }: { p: Product; onChange: (p: Produc
             {g.choices.map((c, ci) => {
               const setC = (patch: Partial<typeof c>) => setGroup(gi, { ...g, choices: g.choices.map((x, j) => (j === ci ? { ...x, ...patch } : x)) });
               return (
-                <div key={c.id} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_110px_130px_80px_36px]">
+                <div key={c.id} className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_110px_130px_80px_36px]">
                   <Input value={c.label} onChange={(e) => setC({ label: e.target.value })} aria-label="Opção" className="col-span-2 sm:col-span-1" />
                   <Input type="number" step="0.01" value={c.price} onChange={(e) => setC({ price: Number(e.target.value) })} aria-label="Preço" />
                   <Select value={c.mode} onChange={(e) => setC({ mode: e.target.value as PriceMode })} aria-label="Cobrança">
@@ -107,7 +107,7 @@ export function ProductForm({ value, onChange, errors }: { value: Product; onCha
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'info', label: 'Informações básicas' }, { id: 'preco', label: 'Preço e quantidades' }, { id: 'opcoes', label: `Opções (${p.optionGroups.length})` }]} />
       <div className="mt-5">
         {tab === 'info' && (
-          <div className="grid gap-5 md:grid-cols-[220px_1fr]">
+          <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
             <div>
               <div className="aspect-[13/10] overflow-hidden rounded-2xl border border-slate-100"><ProductArt kind={p.art} image={p.image} /></div>
               <label className="mt-2 flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-royal-50 py-2 text-xs font-semibold text-royal-700 hover:bg-royal-100">
@@ -129,8 +129,17 @@ export function ProductForm({ value, onChange, errors }: { value: Product; onCha
                 </Select>
               </Field>
               <Field label="Prazo de produção (dias úteis)" required error={errors.productionDays}><Input type="number" value={p.productionDays} onChange={(e) => set('productionDays', Number(e.target.value))} /></Field>
+              <Field label="Slug (URL pública)" hint={`/produto/${p.slug || p.id || '…'}`}><Input value={p.slug} onChange={(e) => set('slug', e.target.value.toLowerCase().normalize('NFD').replace(/[^a-z0-9-]+/g, '-'))} /></Field>
+              <Field label="Ordem de exibição"><Input type="number" value={p.displayOrder} onChange={(e) => set('displayOrder', Number(e.target.value))} /></Field>
+              <Field label="Gabarito para download" hint="Arquivo com área de corte e sangria (simulado)" className="sm:col-span-2">
+                <label className="flex h-10 cursor-pointer items-center gap-2 truncate rounded-xl border border-dashed border-slate-300 px-3 text-sm text-ink-soft hover:border-royal-300">
+                  {p.template ?? 'Selecionar arquivo PDF'}
+                  <input type="file" accept=".pdf,.ai,.cdr" className="sr-only" onChange={(e) => set('template', e.target.files?.[0]?.name)} />
+                </label>
+              </Field>
               <Field label="Resumo curto" className="sm:col-span-2"><Input value={p.shortDescription} onChange={(e) => set('shortDescription', e.target.value)} /></Field>
               <Field label="Descrição" className="sm:col-span-2" hint={`${p.description.length}/500`}><Textarea value={p.description} maxLength={500} onChange={(e) => set('description', e.target.value)} /></Field>
+              <Field label="Observações internas" className="sm:col-span-2" hint="Visível só para a equipe"><Textarea className="min-h-[60px]" value={p.internalNotes} onChange={(e) => set('internalNotes', e.target.value)} /></Field>
               <div className="flex flex-wrap gap-6 sm:col-span-2">
                 <Toggle checked={p.active} onChange={(v) => set('active', v)} label={p.active ? 'Ativo na loja' : 'Inativo'} />
                 <Toggle checked={p.featured} onChange={(v) => set('featured', v)} label="Destaque na home" />
@@ -142,7 +151,11 @@ export function ProductForm({ value, onChange, errors }: { value: Product; onCha
           <div className="grid gap-6 md:grid-cols-2">
             <div className="space-y-4">
               <Field label="Preço base (R$)" required error={errors.basePrice}><Input type="number" step="0.01" value={p.basePrice} onChange={(e) => set('basePrice', Number(e.target.value))} /></Field>
-              <Field label="Quantidade mínima" required><Input type="number" value={p.minQuantity} onChange={(e) => set('minQuantity', Number(e.target.value))} /></Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Quantidade mínima" required><Input type="number" value={p.minQuantity} onChange={(e) => set('minQuantity', Number(e.target.value))} /></Field>
+                <Field label="Quantidade máxima" hint="Vazio = sem limite"><Input type="number" value={p.maxQuantity ?? ''} onChange={(e) => set('maxQuantity', e.target.value ? Number(e.target.value) : undefined)} /></Field>
+              </div>
+              <p className="rounded-xl bg-slate-50 p-3 text-xs text-ink-soft">Versão atual da tabela de preço: <b>v{p.priceVersion}</b>. Ao salvar mudanças de preço, uma nova versão é criada e registrada no histórico; pedidos antigos mantêm o valor original.</p>
               <Field label="Modo de quantidade">
                 <Select value={p.quantityMode} onChange={(e) => set('quantityMode', e.target.value as QuantityMode)}>
                   {Object.entries(qtyModeLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

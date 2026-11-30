@@ -10,6 +10,7 @@ function modeHint(mode: string, price: number) {
   if (mode === 'perUnit') return `+ ${money(price)}/un`;
   if (mode === 'perM2') return `+ ${money(price)}/m²`;
   if (mode === 'perPage') return `+ ${money(price)}/pág.`;
+  if (mode === 'percent') return `+ ${price}% do subtotal`;
   return `+ ${money(price)}`;
 }
 
@@ -207,7 +208,8 @@ export function PriceSummary({ b, showDelivery = true, compact }: { b: PriceBrea
     ['Adicional de urgência', b.urgency],
   ];
   if (showDelivery) rows.push(['Entrega', b.delivery]);
-  const deadline = productionDeadline(b.days);
+  const { db } = useStore();
+  const deadline = productionDeadline(b.days, db.settings.blockedDates);
   return (
     <div className={cls('space-y-3', compact && 'text-xs')}>
       <dl className="space-y-1.5 text-sm">

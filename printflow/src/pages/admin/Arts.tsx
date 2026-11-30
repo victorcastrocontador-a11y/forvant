@@ -44,7 +44,7 @@ export default function Arts() {
             const o = db.orders.find((x) => x.id === a.orderId);
             return (
               <Card key={a.id} className="flex flex-col">
-                <div className="flex items-start gap-3">
+                <div className="flex flex-wrap items-start gap-3">
                   <span className={cls('flex h-12 w-12 shrink-0 items-center justify-center rounded-xl', isImg ? 'bg-magenta-50 text-magenta-500' : 'bg-royal-50 text-royal-600')}>
                     {isImg ? <FileImage className="h-6 w-6" /> : <FileText className="h-6 w-6" />}
                   </span>

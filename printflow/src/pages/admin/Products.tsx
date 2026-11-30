@@ -12,6 +12,10 @@ import { startingPrice } from '../../lib/pricing';
 
 const blank = (categoryId: string): Product => ({
   id: '',
+  slug: '',
+  priceVersion: 1,
+  displayOrder: 99,
+  internalNotes: '',
   name: '',
   categoryId,
   shortDescription: '',

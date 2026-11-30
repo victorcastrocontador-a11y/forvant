@@ -98,7 +98,7 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Card>
           <CardHeader title="Pedidos recentes" icon={Package} iconClass="bg-sun-100 text-amber-600" action={<Link to="/admin/pedidos" className="text-xs font-semibold text-royal-600">Ver todos →</Link>} />
           <div className="-mx-5 overflow-x-auto">

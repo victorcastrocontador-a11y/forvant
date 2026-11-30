@@ -10,7 +10,7 @@ export function ProductCard({ p, index = 0 }: { p: Product; index?: number }) {
   const { db } = useStore();
   const cat = db.categories.find((c) => c.id === p.categoryId);
   return (
-    <Link to={`/produto/${p.id}`} className="group flex flex-col overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-soft transition hover:-translate-y-1 hover:shadow-lift">
+    <Link to={`/produto/${p.slug || p.id}`} className="group flex flex-col overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-soft transition hover:-translate-y-1 hover:shadow-lift">
       <div className="relative aspect-[13/10] overflow-hidden">
         <ProductArt kind={p.art} variant={index} image={p.image} className="transition duration-500 group-hover:scale-105" />
         {p.featured && <span className="absolute left-3 top-3 rounded-full bg-sun-400 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-ink">Mais vendido</span>}

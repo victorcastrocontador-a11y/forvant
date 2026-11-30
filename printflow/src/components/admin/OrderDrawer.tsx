@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Ban, CheckCircle2, Download, FileText, MessageCircle, Phone, Receipt, RotateCcw, Save, Wand2 } from 'lucide-react';
+import { BadgePercent, Ban, BookOpen, CheckCircle2, Download, FileText, MessageCircle, Phone, Receipt, RotateCcw, Save, Wand2 } from 'lucide-react';
 import type { CommercialStatus, ProductionStatus } from '../../types';
-import { effectiveStatus, useStore } from '../../store/StoreContext';
-import { Button, Card, ConfirmDialog, Drawer, Select, Textarea } from '../ui';
+import { attempt, canSeeMoney, effectiveStatus, useCurrentUser, useStore } from '../../store/StoreContext';
+import { Button, Card, ConfirmDialog, Drawer, Field, Input, Modal, Select, Textarea } from '../ui';
 import { ChannelBadge, StatusBadge } from '../StatusBadge';
 import { HistoryList, PRODUCTION_FLOW } from '../OrderTimeline';
 import { useToast } from '../Toast';
@@ -17,6 +17,10 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
   const o = db.orders.find((x) => x.id === orderId);
   const [notes, setNotes] = useState(o?.notes ?? '');
   const [confirm, setConfirm] = useState<null | 'cancel' | 'refund'>(null);
+  const [statusNote, setStatusNote] = useState('');
+  const [disc, setDisc] = useState<null | { amount: string; reason: string }>(null);
+  const user = useCurrentUser();
+  const showMoney = canSeeMoney(user.role);
 
   useEffect(() => setNotes(o?.notes ?? ''), [o?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -27,7 +31,8 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
   const changeCommercial = (s: CommercialStatus) => {
     if (s === 'Cancelado') return setConfirm('cancel');
     if (s === 'Reembolsado') return setConfirm('refund');
-    api.setCommercialStatus(o.id, s);
+    api.setCommercialStatus(o.id, s, statusNote.trim() || undefined);
+    setStatusNote('');
     toast.success('Status comercial atualizado', s === 'Pago' ? 'Conta a receber baixada automaticamente.' : s);
   };
 
@@ -58,6 +63,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
         }
       >
         <div className="space-y-5">
+          <Input value={statusNote} onChange={(e) => setStatusNote(e.target.value)} placeholder="Observação da próxima alteração de status (opcional — vai para o histórico)" aria-label="Observação da alteração de status" />
           <div className="grid gap-3 sm:grid-cols-2">
             <Card className="p-4">
               <p className="mb-1.5 text-xs font-semibold text-ink-muted">Status comercial</p>
@@ -68,7 +74,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
             </Card>
             <Card className="p-4">
               <p className="mb-1.5 text-xs font-semibold text-ink-muted">Status de produção</p>
-              <Select value={o.productionStatus} onChange={(e) => { api.setProductionStatus(o.id, e.target.value as ProductionStatus); toast.success('Produção atualizada', e.target.value); }} aria-label="Status de produção">
+              <Select value={o.productionStatus} onChange={(e) => { api.setProductionStatus(o.id, e.target.value as ProductionStatus, statusNote.trim() || undefined); setStatusNote(''); toast.success('Produção atualizada', e.target.value); }} aria-label="Status de produção">
                 {PRODUCTION_FLOW.map((s) => <option key={s}>{s}</option>)}
               </Select>
               <div className="mt-2"><StatusBadge status={o.productionStatus} /></div>
@@ -92,16 +98,22 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
               {o.items.map((it) => (
                 <li key={it.id} className="flex justify-between gap-3 py-2 text-sm">
                   <span><b>{it.productName}</b><span className="block text-xs text-ink-soft">{it.summary.join(' · ')}</span></span>
-                  <b className="whitespace-nowrap">{money(it.price)}</b>
+                  <span className="text-right">
+                    {showMoney && <b className="block whitespace-nowrap">{money(it.price)}</b>}
+                    {it.priceVersion && <span className="text-[10px] text-ink-muted">tabela v{it.priceVersion}</span>}
+                  </span>
                 </li>
               ))}
             </ul>
-            <dl className="mt-2 space-y-1 border-t border-dashed pt-2 text-sm">
+            {showMoney && <dl className="mt-2 space-y-1 border-t border-dashed pt-2 text-sm">
               <div className="flex justify-between"><dt>Subtotal</dt><dd>{money(o.subtotal)}</dd></div>
               <div className="flex justify-between"><dt>Entrega</dt><dd>{money(o.shipping)}</dd></div>
               {o.discount > 0 && <div className="flex justify-between text-emerald-600"><dt>Desconto {o.couponCode}</dt><dd>− {money(o.discount)}</dd></div>}
               <div className="flex justify-between font-extrabold"><dt>Total</dt><dd>{money(o.total)}</dd></div>
-            </dl>
+            </dl>}
+            {showMoney && !isQuote && !['Cancelado', 'Reembolsado', 'Pago'].includes(o.commercialStatus) && (
+              <Button size="sm" variant="ghost" icon={BadgePercent} className="mt-2" onClick={() => setDisc({ amount: '', reason: '' })}>Conceder desconto</Button>
+            )}
           </Card>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -113,7 +125,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                 </button>
               )) : <p className="text-sm text-ink-soft">Nenhum arquivo.</p>}
             </Card>
-            <Card className="p-4">
+            {showMoney && <Card className="p-4">
               <p className="mb-2 text-sm font-bold">Financeiro vinculado</p>
               {recs.length ? recs.map((r) => (
                 <Link key={r.id} to="/admin/contas-a-receber" className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50">
@@ -121,7 +133,12 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                   <span className="flex items-center gap-2">{money(r.amount)} <StatusBadge status={effectiveStatus(r)} /></span>
                 </Link>
               )) : <p className="text-sm text-ink-soft">{isQuote ? 'Orçamentos não geram conta a receber.' : 'Sem lançamentos.'}</p>}
-            </Card>
+              {db.journal.some((e) => e.origin.id === o.id) && (
+                <Link to="/admin/lancamentos" className="mt-2 flex items-center gap-2 px-2 text-xs font-semibold text-royal-600">
+                  <BookOpen className="h-3.5 w-3.5" /> {db.journal.filter((e) => e.origin.id === o.id).length} lançamento(s) contábil(eis)
+                </Link>
+              )}
+            </Card>}
           </div>
 
           <Card className="p-4">
@@ -137,13 +154,29 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
         </div>
       </Drawer>
 
+      <Modal
+        open={!!disc}
+        onClose={() => setDisc(null)}
+        size="sm"
+        title={`Desconto no pedido #${o.number}`}
+        subtitle="Reduz o saldo a receber, registra no histórico e gera lançamento de desconto concedido."
+        footer={<><Button variant="outline" onClick={() => setDisc(null)}>Voltar</Button><Button onClick={() => { if (!disc) return; if (disc.reason.trim().length < 5) return toast.error('Informe o motivo do desconto'); if (attempt(() => api.applyDiscount(o.id, Number(disc.amount.replace(',', '.')), disc.reason.trim()), (m) => toast.error('Não foi possível aplicar', m))) { toast.success('Desconto aplicado'); setDisc(null); } }}>Aplicar desconto</Button></>}
+      >
+        {disc && (
+          <div className="space-y-3">
+            <Field label="Valor (R$)" required><Input type="number" step="0.01" value={disc.amount} onChange={(e) => setDisc({ ...disc, amount: e.target.value })} autoFocus /></Field>
+            <Field label="Motivo" required><Textarea value={disc.reason} onChange={(e) => setDisc({ ...disc, reason: e.target.value })} placeholder="Ex.: atraso na entrega combinado com o cliente" /></Field>
+            <p className="text-xs text-ink-muted">Total atual: {money(o.total)}</p>
+          </div>
+        )}
+      </Modal>
       <ConfirmDialog
         open={confirm === 'cancel'}
         onClose={() => setConfirm(null)}
         title={`Cancelar pedido #${o.number}?`}
-        message={<>O pedido será marcado como <b>Cancelado</b> e as contas a receber pendentes serão canceladas. Esta ação fica registrada no histórico.</>}
+        message={<>O pedido será marcado como <b>Cancelado</b>, as contas a receber pendentes serão canceladas e a venda será <b>estornada</b> na contabilidade. Esta ação fica registrada no histórico.</>}
         confirmLabel="Cancelar pedido"
-        onConfirm={() => { api.setCommercialStatus(o.id, 'Cancelado'); toast.success('Pedido cancelado', 'Conta a receber cancelada.'); }}
+        onConfirm={() => { api.setCommercialStatus(o.id, 'Cancelado', statusNote.trim() || undefined); setStatusNote(''); toast.success('Pedido cancelado', 'Conta a receber cancelada.'); }}
       />
       <ConfirmDialog
         open={confirm === 'refund'}

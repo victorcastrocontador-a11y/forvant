@@ -8,6 +8,7 @@ import { ChannelBadge, StatusBadge } from '../../components/StatusBadge';
 import { COMMERCIAL_STATUSES, OrderDrawer } from '../../components/admin/OrderDrawer';
 import { PRODUCTION_FLOW } from '../../components/OrderTimeline';
 import { useToast } from '../../components/Toast';
+import { Pager, usePaged } from '../../components/admin/AccountingUi';
 import { addDays, cls, fmtDate, fmtDateTime, money, onlyDigits, paymentLabel, today } from '../../lib/format';
 
 type SortKey = 'date' | 'value';
@@ -39,6 +40,7 @@ export default function Orders() {
       .sort((a, b) => (sort.key === 'date' ? a.createdAt.localeCompare(b.createdAt) : a.total - b.total) * sort.dir);
   }, [base, q, status, prod, channel, period, sort]);
 
+  const paged = usePaged(list, 12);
   const toggleSort = (key: SortKey) => setSort((s) => ({ key, dir: s.key === key ? ((s.dir * -1) as 1 | -1) : -1 }));
   const counts = (s: CommercialStatus) => base.filter((o) => o.commercialStatus === s).length;
 
@@ -65,7 +67,7 @@ export default function Orders() {
       </div>
 
       <Card>
-        <div className="mb-4 grid gap-2 md:grid-cols-[1fr_200px_160px_160px]">
+        <div className="mb-4 grid gap-2 md:grid-cols-[minmax(0,1fr)_200px_160px_160px]">
           <label className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por número, cliente ou telefone" className="pl-9" />
@@ -106,7 +108,7 @@ export default function Orders() {
           }
           empty={!list.length && <EmptyState icon={PackageSearch} title="Nenhum pedido encontrado" description="Ajuste a busca ou os filtros." />}
         >
-          {list.map((o) => (
+          {paged.slice.map((o) => (
             <tr key={o.id} onClick={() => setOpen(o.id)} className="cursor-pointer">
               <td className="font-bold text-royal-700">#{o.number}</td>
               <td><p className="max-w-[160px] truncate font-semibold">{o.customerName}</p><p className="text-xs text-ink-muted">{o.customerPhone}</p></td>
@@ -122,7 +124,8 @@ export default function Orders() {
             </tr>
           ))}
         </Table>
-        <p className="mt-4 text-xs text-ink-muted">{list.length} pedido(s) · total {money(list.reduce((a, o) => a + o.total, 0))} · clique em uma linha para ver detalhes e alterar status</p>
+        <Pager {...paged} />
+        <p className="mt-2 text-xs text-ink-muted">{list.length} pedido(s) · total {money(list.reduce((a, o) => a + o.total, 0))} · clique em uma linha para ver detalhes e alterar status</p>
       </Card>
 
       <OrderDrawer orderId={open} onClose={() => setOpen(null)} />

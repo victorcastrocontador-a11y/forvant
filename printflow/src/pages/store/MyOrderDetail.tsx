@@ -1,7 +1,7 @@
-import { Link, useParams } from 'react-router-dom';
-import { FileText, PackageX, Upload } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { CheckCircle2, FileText, PackageX, Repeat, ThumbsUp, Upload } from 'lucide-react';
 import { useStore } from '../../store/StoreContext';
-import { Breadcrumbs, Card, EmptyState } from '../../components/ui';
+import { Breadcrumbs, Button, Card, EmptyState } from '../../components/ui';
 import { StatusBadge } from '../../components/StatusBadge';
 import { HistoryList, OrderProgress } from '../../components/OrderTimeline';
 import { useToast } from '../../components/Toast';
@@ -11,6 +11,7 @@ export default function MyOrderDetail() {
   const { id } = useParams();
   const { db, api } = useStore();
   const toast = useToast();
+  const navigate = useNavigate();
   const o = db.orders.find((x) => x.id === id);
   if (!o) return <div className="mx-auto max-w-5xl px-4 py-10"><EmptyState icon={PackageX} title="Pedido não encontrado" action={<Link to="/meus-pedidos" className="font-semibold text-royal-600">Voltar</Link>} /></div>;
 
@@ -22,12 +23,16 @@ export default function MyOrderDetail() {
           <h1 className="text-3xl font-extrabold tracking-tight">Pedido #{o.number}</h1>
           <p className="text-sm text-ink-soft">Realizado em {fmtDateTime(o.createdAt)}</p>
         </div>
-        <div className="flex gap-2"><StatusBadge status={o.commercialStatus} /><StatusBadge status={o.productionStatus} /></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={o.commercialStatus} />
+          <StatusBadge status={o.productionStatus} />
+          <Button size="sm" variant="secondary" icon={Repeat} onClick={() => { const n = api.repeatOrder(o.id); if (!n) return toast.error('Produtos indisponíveis', 'Os itens deste pedido não estão mais à venda.'); toast.success('Itens adicionados ao carrinho', 'O preço foi recalculado com a tabela atual.'); navigate('/carrinho'); }}>Repetir pedido</Button>
+        </div>
       </div>
 
       <Card className="mt-6 p-6"><OrderProgress order={o} /></Card>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-6">
           <Card>
             <h2 className="mb-3 font-extrabold">Itens</h2>
@@ -61,12 +66,34 @@ export default function MyOrderDetail() {
             </dl>
           </Card>
           <Card>
-            <h2 className="mb-3 font-extrabold">Arquivos</h2>
-            {o.files.length ? o.files.map((f) => <p key={f} className="flex items-center gap-2 py-1 text-sm"><FileText className="h-4 w-4 text-royal-600" /> {f}</p>) : <p className="text-sm text-ink-soft">Nenhum arquivo enviado.</p>}
-            <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-royal-200 p-3 text-sm font-semibold text-royal-600 hover:bg-royal-50">
-              <Upload className="h-4 w-4" /> Enviar arte
-              <input type="file" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) { api.uploadArt(o.id, f.name); toast.success('Arte enviada', 'Nossa equipe vai analisar o arquivo.'); } }} />
-            </label>
+            <h2 className="mb-3 font-extrabold">Artes por item</h2>
+            <ul className="space-y-4">
+              {o.items.map((it) => {
+                const art = db.arts.find((x) => x.orderId === o.id && (x.itemId ?? o.items[0].id) === it.id);
+                const canReplace = !['Em produção', 'Em acabamento', 'Pronto para retirada', 'Enviado', 'Concluído'].includes(o.productionStatus) && o.commercialStatus !== 'Cancelado';
+                return (
+                  <li key={it.id} className="rounded-xl border border-slate-100 p-3">
+                    <p className="text-sm font-bold">{it.productName}</p>
+                    {art ? (
+                      <>
+                        <p className="mt-1 flex items-center gap-2 text-sm"><FileText className="h-4 w-4 text-royal-600" /> <span className="truncate">{art.fileName}</span></p>
+                        <p className="mt-1 text-xs"><StatusBadge status={art.status} /></p>
+                        {art.notes && <p className="mt-1 text-xs text-ink-soft">Equipe: {art.notes}</p>}
+                        {(art.versions?.length ?? 0) > 1 && <p className="mt-1 text-[11px] text-ink-muted">Versões: {art.versions!.map((v) => v.fileName).join(' → ')}</p>}
+                        {art.status === 'Aprovada' && (art.customerApprovedAt ? <p className="mt-2 flex items-center gap-1 text-xs text-emerald-600"><CheckCircle2 className="h-3.5 w-3.5" /> Você aprovou a prova em {fmtDate(art.customerApprovedAt)}</p> : <Button size="sm" variant="success" icon={ThumbsUp} className="mt-2" onClick={() => { api.customerApproveArt(art.id); toast.success('Prova aprovada', 'Registramos sua aprovação.'); }}>Aprovar prova</Button>)}
+                      </>
+                    ) : <p className="mt-1 text-xs text-ink-soft">Nenhum arquivo enviado.</p>}
+                    {canReplace && (
+                      <label className="mt-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-royal-200 p-2 text-xs font-semibold text-royal-600 hover:bg-royal-50">
+                        <Upload className="h-3.5 w-3.5" /> {art ? 'Substituir arquivo' : 'Enviar arte'}
+                        <input type="file" accept=".pdf,.ai,.cdr,.jpg,.jpeg,.png" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 50 * 1024 * 1024) return toast.error('Arquivo muito grande', 'Limite de 50 MB.'); api.uploadArt(o.id, f.name, it.id); toast.success(art ? 'Arquivo substituído' : 'Arte enviada', 'A versão anterior fica no histórico.'); }} />
+                      </label>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-3 text-[11px] text-ink-muted">PDF, AI, CDR, JPG ou PNG até 50 MB. Upload simulado.</p>
           </Card>
         </div>
       </div>

@@ -52,7 +52,7 @@ export default function Finance() {
         <StatCard label="Margem do período" value={fin.receivedPeriod ? `${Math.round((fin.result / fin.receivedPeriod) * 100)}%` : '—'} icon={TrendingUp} color="emerald" hint="Resultado ÷ receitas" />
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.7fr_1fr]">
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <Card>
           <CardHeader title="Fluxo de caixa" subtitle="Receitas, despesas e saldo acumulado" icon={BarChart3} iconClass="bg-grape-50 text-grape-600" action={<Link to="/admin/fluxo-de-caixa" className="text-xs font-semibold text-royal-600">Detalhar →</Link>} />
           <div className="h-80">

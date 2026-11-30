@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Building2, Database, MessageCircle, Plug, RotateCcw, Save, Trash2, Plus } from 'lucide-react';
+import { Building2, CalendarX, Database, Factory, MessageCircle, Plug, RotateCcw, Save, Trash2, Plus } from 'lucide-react';
+import type { ProductionRule } from '../../types';
 import { useStore } from '../../store/StoreContext';
-import { Button, Card, CardHeader, ConfirmDialog, Field, IconButton, Input, PageHeader, Textarea } from '../../components/ui';
+import { Button, Card, CardHeader, ConfirmDialog, Field, IconButton, Input, PageHeader, Select, Textarea } from '../../components/ui';
+import { fmtDate, money } from '../../lib/format';
 import { useToast } from '../../components/Toast';
 
 const integrations = [
@@ -35,7 +37,35 @@ export default function Settings() {
             <Field label="E-mail"><Input value={s.email} onChange={(e) => setS({ ...s, email: e.target.value })} /></Field>
             <Field label="Chave Pix"><Input value={s.pixKey} onChange={(e) => setS({ ...s, pixKey: e.target.value })} /></Field>
             <Field label="Endereço" className="sm:col-span-2"><Input value={s.address} onChange={(e) => setS({ ...s, address: e.target.value })} /></Field>
-            <Field label="Saldo inicial do caixa (R$)"><Input type="number" value={s.openingBalance} onChange={(e) => setS({ ...s, openingBalance: Number(e.target.value) })} /></Field>
+            <Field label="Saldo do caixa no início da demo" hint="Calculado pela contabilidade (Caixa + Bancos)"><Input value={money(s.openingBalance)} disabled /></Field>
+          </div>
+        </Card>
+        <Card>
+          <CardHeader title="Produção, pagamentos e prazos" icon={Factory} iconClass="bg-tangerine-50 text-tangerine-500" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Regra para iniciar a produção" className="sm:col-span-2" hint="Aplicada automaticamente ao confirmar pagamento ou aprovar a arte.">
+              <Select value={s.productionRule} onChange={(e) => setS({ ...s, productionRule: e.target.value as ProductionRule })}>
+                <option value="pagamento">Pagamento confirmado</option>
+                <option value="aprovacao">Aprovação da arte</option>
+                <option value="ambos">Pagamento confirmado + arte aprovada</option>
+              </Select>
+            </Field>
+            <Field label="Taxa do cartão (%)" hint="Registrada separadamente em cada recebimento"><Input type="number" step="0.01" value={s.cardFeePct} onChange={(e) => setS({ ...s, cardFeePct: Number(e.target.value) })} /></Field>
+            <Field label="Parcelas máximas no cartão"><Input type="number" min={1} max={12} value={s.maxInstallments} onChange={(e) => setS({ ...s, maxInstallments: Math.max(1, Math.min(12, Number(e.target.value))) })} /></Field>
+            <Field label="Centros de custo" className="sm:col-span-2" hint="Separados por vírgula"><Input value={s.costCenters.join(', ')} onChange={(e) => setS({ ...s, costCenters: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></Field>
+          </div>
+          <div className="mt-5">
+            <p className="mb-2 flex items-center gap-2 text-sm font-bold"><CalendarX className="h-4 w-4 text-rose-500" /> Datas indisponíveis (feriados, recesso)</p>
+            <div className="flex flex-wrap gap-2">
+              {[...s.blockedDates].sort().map((d) => (
+                <span key={d} className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
+                  {fmtDate(d)}
+                  <button onClick={() => setS({ ...s, blockedDates: s.blockedDates.filter((x) => x !== d) })} aria-label={`Remover ${fmtDate(d)}`}>×</button>
+                </span>
+              ))}
+            </div>
+            <input type="date" aria-label="Adicionar data bloqueada" className="mt-2 h-10 rounded-xl border border-slate-200 px-3 text-sm" onChange={(e) => { const v = e.target.value; if (v && !s.blockedDates.includes(v)) setS({ ...s, blockedDates: [...s.blockedDates, v] }); e.target.value = ''; }} />
+            <p className="mt-1 text-xs text-ink-muted">Os prazos de produção pulam fins de semana e estas datas.</p>
           </div>
         </Card>
         <Card>

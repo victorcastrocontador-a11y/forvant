@@ -26,7 +26,8 @@ export default function Products() {
     const l = db.products.filter((p) => p.active && (!cat || p.categoryId === cat) && (!term || `${p.name} ${p.shortDescription}`.toLowerCase().includes(term)));
     if (sort === 'menor') l.sort((a, b) => startingPrice(a, db.settings) - startingPrice(b, db.settings));
     if (sort === 'maior') l.sort((a, b) => startingPrice(b, db.settings) - startingPrice(a, db.settings));
-    if (sort === 'relevancia') l.sort((a, b) => b.sold - a.sold);
+    if (sort === 'relevancia') l.sort((a, b) => a.displayOrder - b.displayOrder);
+    if (sort === 'vendidos') l.sort((a, b) => b.sold - a.sold);
     return l;
   }, [db.products, db.settings, cat, q, sort]);
 
@@ -53,7 +54,8 @@ export default function Products() {
             <input value={q} onChange={(e) => set('q', e.target.value)} placeholder="Buscar…" className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm focus:border-royal-500 focus:outline-none" />
           </label>
           <Select value={sort} onChange={(e) => set('ordem', e.target.value)} className="w-44" aria-label="Ordenar">
-            <option value="relevancia">Mais vendidos</option>
+            <option value="relevancia">Destaques</option>
+            <option value="vendidos">Mais vendidos</option>
             <option value="menor">Menor preço</option>
             <option value="maior">Maior preço</option>
           </Select>

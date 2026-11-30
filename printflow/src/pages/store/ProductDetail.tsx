@@ -15,7 +15,7 @@ export default function ProductDetail() {
   const { db, api } = useStore();
   const toast = useToast();
   const navigate = useNavigate();
-  const p = db.products.find((x) => x.id === id && x.active);
+  const p = db.products.find((x) => (x.id === id || x.slug === id) && x.active);
   const [config, setConfig] = useState<ItemConfig | null>(() => (p ? defaultConfig(p) : null));
   const [showErrors, setShowErrors] = useState(false);
   const [view, setView] = useState(0);
@@ -55,9 +55,9 @@ export default function ProductDetail() {
     <div className="mx-auto max-w-7xl px-4 py-8">
       <Breadcrumbs items={[{ label: 'Produtos', to: '/produtos' }, { label: cat?.name ?? '', to: `/produtos?categoria=${p.categoryId}` }, { label: p.name }]} />
 
-      <div className="mt-2 grid gap-8 lg:grid-cols-[1fr_380px]">
+      <div className="mt-2 grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-8">
-          <div className="grid gap-6 md:grid-cols-[1fr_1fr]">
+          <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div>
               <div className="aspect-[13/10] overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-soft">
                 <ProductArt kind={p.art} variant={view} image={view === 0 ? p.image : undefined} />
@@ -83,6 +83,11 @@ export default function ProductDetail() {
                 <span>· {number(p.sold)} vendidos</span>
               </div>
               <p className="mt-4 text-sm leading-relaxed text-ink-soft">{p.description}</p>
+              {p.template && (
+                <button onClick={() => toast.info('Download do gabarito (simulado)', p.template)} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-royal-50 px-3 py-2 text-xs font-semibold text-royal-700 hover:bg-royal-100">
+                  <FileCheck2 className="h-4 w-4" /> Baixar gabarito ({p.template})
+                </button>
+              )}
               <ul className="mt-5 space-y-2 text-sm">
                 {[`Produção em ${p.productionDays} dias úteis`, 'Conferência gratuita do arquivo', 'Prova digital por e-mail ou WhatsApp', `Quantidade mínima: ${number(p.minQuantity)} un`].map((t) => (
                   <li key={t} className="flex items-center gap-2">

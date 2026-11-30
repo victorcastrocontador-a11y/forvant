@@ -19,6 +19,7 @@ export default function Receivables() {
   const [err, setErr] = useState<Record<string, string>>({});
   const [pay, setPay] = useState<Receivable | null>(null);
   const [payMethod, setPayMethod] = useState<PaymentMethod>('pix');
+  const [txId, setTxId] = useState('');
   const [cancel, setCancel] = useState<Receivable | null>(null);
   const [order, setOrder] = useState<string | null>(null);
 
@@ -74,10 +75,10 @@ export default function Receivables() {
             const o = db.orders.find((x) => x.id === r.orderId);
             return (
               <tr key={r.id}>
-                <td><p className="font-bold">{r.code}</p><p className="max-w-[180px] truncate text-xs text-ink-muted">{r.description}</p></td>
+                <td><p className="font-bold">{r.code}{r.installment && r.installment.of > 1 && <span className="ml-1.5 rounded bg-royal-50 px-1.5 text-[10px] text-royal-700">{r.installment.n}/{r.installment.of}</span>}</p><p className="max-w-[180px] truncate text-xs text-ink-muted">{r.description}</p>{r.gross !== undefined && <p className="text-[10px] text-ink-muted">Bruto {money(r.gross)}{r.discount ? ` · desc. ${money(r.discount)}` : ''}{r.freight ? ` · frete ${money(r.freight)}` : ''}</p>}</td>
                 <td>{o ? <button onClick={() => setOrder(o.id)} className="font-semibold text-royal-600 hover:underline">#{o.number}</button> : <span className="text-ink-muted">—</span>}</td>
                 <td className="max-w-[160px] truncate">{r.customerName}</td>
-                <td className="font-semibold">{money(r.amount)}</td>
+                <td><p className="font-semibold">{money(r.amount)}</p>{!!r.fee && <p className="text-[10px] text-magenta-600">taxa {money(r.fee)}</p>}{r.transactionId && <p className="font-mono text-[10px] text-ink-muted">{r.transactionId}</p>}</td>
                 <td className={st === 'Atrasado' ? 'font-semibold text-rose-600' : 'text-ink-soft'}>{fmtDate(r.dueDate)}</td>
                 <td className="text-ink-soft">{paymentLabel[r.paymentMethod]}</td>
                 <td><StatusBadge status={st} /></td>
@@ -114,8 +115,10 @@ export default function Receivables() {
         )}
       </Modal>
 
-      <Modal open={!!pay} onClose={() => setPay(null)} size="sm" title="Confirmar recebimento" subtitle={pay ? `${pay.code} · ${money(pay.amount)}` : ''} footer={<><Button variant="outline" onClick={() => setPay(null)}>Voltar</Button><Button variant="success" icon={CheckCircle2} onClick={() => { if (pay) { api.markReceivablePaid(pay.id, payMethod); toast.success('Recebimento confirmado', pay.orderId ? 'Pedido marcado como Pago.' : 'Entrada lançada no caixa.'); } setPay(null); }}>Confirmar</Button></>}>
+      <Modal open={!!pay} onClose={() => setPay(null)} size="sm" title="Confirmar recebimento" subtitle={pay ? `${pay.code} · ${money(pay.amount)}` : ''} footer={<><Button variant="outline" onClick={() => setPay(null)}>Voltar</Button><Button variant="success" icon={CheckCircle2} onClick={() => { if (pay) { api.markReceivablePaid(pay.id, payMethod, txId.trim() || undefined); setTxId(''); toast.success('Recebimento confirmado', pay.orderId ? 'Pedido marcado como Pago.' : 'Entrada lançada no caixa.'); } setPay(null); }}>Confirmar</Button></>}>
         <Field label="Recebido via"><Select value={payMethod} onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}>{Object.entries(paymentLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+        <Field label="ID da transação" hint="Opcional — gerado automaticamente se vazio" className="mt-3"><Input value={txId} onChange={(e) => setTxId(e.target.value)} placeholder="Ex.: E1234…" /></Field>
+        {payMethod === 'cartao' && pay && <p className="mt-3 rounded-xl bg-magenta-50 p-3 text-xs text-magenta-600">Taxa da operadora ({db.settings.cardFeePct}%) de {money(Math.round(pay.amount * db.settings.cardFeePct) / 100)} será registrada separadamente como despesa financeira.</p>}
         {pay?.orderId && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">O pedido vinculado terá o status comercial alterado para <b>Pago</b>.</p>}
       </Modal>
 

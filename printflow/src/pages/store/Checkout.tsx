@@ -2,9 +2,9 @@ import { useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Banknote, Check, CreditCard, FileCheck2, Lock, QrCode, Store, Truck, Upload } from 'lucide-react';
 import { useStore } from '../../store/StoreContext';
-import { Breadcrumbs, Button, Card, Field, Input } from '../../components/ui';
+import { Breadcrumbs, Button, Card, Field, Input, Select } from '../../components/ui';
 import { useToast } from '../../components/Toast';
-import { calculatePrice, couponDiscount, estimateShipping, findCoupon } from '../../lib/pricing';
+import { calculatePrice, checkCoupon, couponDiscount, estimateShipping, findCoupon } from '../../lib/pricing';
 import { cls, maskCep, maskPhone, money, onlyDigits } from '../../lib/format';
 import type { PaymentMethod } from '../../types';
 
@@ -36,6 +36,7 @@ export default function Checkout() {
   const [deliveryType, setDeliveryType] = useState<'retirada' | 'entrega'>('retirada');
   const [shipId, setShipId] = useState('');
   const [payment, setPayment] = useState<PaymentMethod>('pix');
+  const [installments, setInstallments] = useState(1);
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState('');
   const [arts, setArts] = useState<Record<string, string | undefined>>(() => Object.fromEntries(db.cart.map((c) => [c.id, c.artFileName])));
@@ -49,7 +50,8 @@ export default function Checkout() {
   const shipOptions = useMemo(() => estimateShipping(form.cep, subtotal, db.settings).filter((o) => o.id !== 'retirada'), [form.cep, subtotal, db.settings]);
   const ship = deliveryType === 'retirada' ? { id: 'retirada', label: 'Retirada na loja', price: 0, days: 0 } : shipOptions.find((o) => o.id === shipId) ?? shipOptions[0];
   const coupon = appliedCoupon ? findCoupon(db.coupons, appliedCoupon) : null;
-  const discount = couponDiscount(coupon, subtotal, ship?.price ?? 0);
+  const eligible = coupon?.categoryIds?.length ? rows.filter((r) => coupon.categoryIds!.includes(r.p.categoryId)).reduce((a, r) => a + r.b.subtotal, 0) : subtotal;
+  const discount = couponDiscount(coupon, subtotal, ship?.price ?? 0, eligible);
   const total = Math.max(0, subtotal + (ship?.price ?? 0) - discount);
 
   if (!db.cart.length && !placedRef.current) return <Navigate to="/carrinho" replace />;
@@ -95,6 +97,7 @@ export default function Checkout() {
             address: deliveryType === 'entrega' ? { cep: form.cep, street: form.street, number: form.number, district: form.district, city: form.city, complement: form.complement } : undefined,
           },
           paymentMethod: payment,
+          installments: payment === 'cartao' ? installments : 1,
           couponCode: coupon?.code,
           artFiles: arts,
           notes: form.notes,
@@ -126,7 +129,7 @@ export default function Checkout() {
         ))}
       </ol>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Card className="p-6">
           {step === 0 && (
             <div className="space-y-6">
@@ -254,6 +257,11 @@ export default function Checkout() {
                   <Field label="Número do cartão" className="sm:col-span-2"><Input placeholder="0000 0000 0000 0000 (simulado)" /></Field>
                   <Field label="Validade"><Input placeholder="MM/AA" /></Field>
                   <Field label="CVV"><Input placeholder="123" /></Field>
+                  <Field label="Parcelas" className="sm:col-span-2" hint="Cada parcela vira uma conta a receber com vencimento próprio.">
+                    <Select value={installments} onChange={(e) => setInstallments(Number(e.target.value))}>
+                      {Array.from({ length: db.settings.maxInstallments }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}x de {money(total / n)} sem juros</option>)}
+                    </Select>
+                  </Field>
                 </div>
               )}
               {payment === 'dinheiro' && <p className="rounded-xl bg-sun-50 p-4 text-sm text-amber-800">Pagamento em dinheiro no balcão, no momento da retirada.</p>}
@@ -264,8 +272,9 @@ export default function Checkout() {
                   <Button
                     variant="secondary"
                     onClick={() => {
-                      const c = findCoupon(db.coupons, couponCode);
-                      if (!c) return toast.error('Cupom inválido ou inativo');
+                      const chk = checkCoupon(db.coupons, couponCode, { customerId: me?.id, categoryIds: rows.map((r) => r.p.categoryId) });
+                      const c = chk.coupon;
+                      if (!c) return toast.error('Cupom não aplicado', chk.error);
                       if (subtotal < c.minSubtotal) return toast.error('Cupom não aplicável', `Pedido mínimo de ${money(c.minSubtotal)}.`);
                       setAppliedCoupon(c.code);
                       toast.success('Cupom aplicado', c.description);

@@ -9,6 +9,11 @@
   input[type='number']::-webkit-inner-spin-button { -webkit-appearance: none; }
 }
 
+@layer base {
+  /* Itens de grid não crescem além da trilha: tabelas largas rolam dentro do próprio container. */
+  .grid > * { min-width: 0; }
+}
+
 @layer utilities {
   .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
   .scrollbar-thin::-webkit-scrollbar-thumb { @apply rounded-full bg-slate-300; }

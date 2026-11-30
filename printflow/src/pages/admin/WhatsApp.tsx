@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CheckCheck, FileText, MessageCircle, Paperclip, Phone, Search, Send, ShoppingBag, Smile, Wand2, Zap } from 'lucide-react';
-import { useStore } from '../../store/StoreContext';
+import { ArrowLeft, CheckCheck, FileText, MessageCircle, Paperclip, Phone, Search, Send, ShoppingBag, Smile, Wand2, Zap, Activity } from 'lucide-react';
+import type { ConversationStatus } from '../../types';
+import { effectiveStatus, useStore } from '../../store/StoreContext';
 import { Avatar, Button, EmptyState, IconButton, Tabs } from '../../components/ui';
 import { StatusBadge } from '../../components/StatusBadge';
 import { QuoteBuilder } from '../../components/admin/QuoteBuilder';
 import { OrderDrawer } from '../../components/admin/OrderDrawer';
 import { useToast } from '../../components/Toast';
-import { cls, fmtDate, fmtTime, money } from '../../lib/format';
+import { cls, fmtDate, fmtTime, money, paymentLabel } from '../../lib/format';
 
 /**
  * Atendimento WhatsApp simulado.
@@ -86,7 +87,7 @@ export default function WhatsApp() {
         <h1 className="text-2xl font-extrabold tracking-tight">Atendimento via WhatsApp</h1>
         <p className="text-sm text-ink-soft">Converse com clientes, envie orçamentos e converta em pedidos. <span className="font-semibold text-emerald-600">(integração simulada)</span></p>
       </div>
-      <div className="grid h-[calc(100vh-64px-64px)] grid-cols-1 overflow-hidden bg-white lg:h-[calc(100vh-190px)] lg:grid-cols-[320px_1fr] lg:rounded-2xl lg:border lg:border-slate-100 lg:shadow-soft xl:grid-cols-[320px_1fr_300px]">
+      <div className="grid h-[calc(100vh-64px-64px)] grid-cols-1 overflow-hidden bg-white lg:h-[calc(100vh-190px)] lg:grid-cols-[320px_minmax(0,1fr)] lg:rounded-2xl lg:border lg:border-slate-100 lg:shadow-soft xl:grid-cols-[320px_1fr_300px]">
         {/* Lista */}
         <section className={cls('flex min-h-0 min-w-0 flex-col border-r border-slate-100', conv && 'hidden lg:flex')}>
           <div className="space-y-3 border-b border-slate-100 p-4">
@@ -116,6 +117,7 @@ export default function WhatsApp() {
                       <span className="block truncate text-xs text-ink-soft">{last?.from === 'atendente' && '✓ '}{last?.text}</span>
                       <span className="mt-1 flex items-center gap-1.5">
                         <span className="rounded bg-slate-100 px-1.5 text-[10px] font-medium text-ink-soft">{c.topic}</span>
+                        <span className={cls('rounded px-1.5 text-[10px] font-semibold', c.status === 'Resolvida' ? 'bg-slate-100 text-ink-muted' : c.status === 'Aguardando cliente' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700')}>{c.status}</span>
                         {o && <StatusBadge status={o.commercialStatus} className="!py-0 !text-[10px]" />}
                         {c.unread > 0 && <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[10px] font-bold text-white">{c.unread}</span>}
                       </span>
@@ -139,6 +141,9 @@ export default function WhatsApp() {
                   <p className="truncate font-bold">{conv.name}</p>
                   <p className="text-xs text-emerald-600">{typing ? 'digitando…' : conv.phone}</p>
                 </div>
+                <select value={conv.status} onChange={(e) => { api.setConversationStatus(conv.id, e.target.value as ConversationStatus); toast.success('Status da conversa', e.target.value); }} aria-label="Status da conversa" className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold">
+                  {(['Aberta', 'Aguardando cliente', 'Resolvida'] as ConversationStatus[]).map((x) => <option key={x}>{x}</option>)}
+                </select>
                 <IconButton icon={Phone} label="Ligar (simulado)" onClick={() => toast.info('Chamada simulada', conv.phone)} />
               </header>
               <div className="scrollbar-thin flex-1 space-y-2 overflow-y-auto px-4 py-4" style={{ backgroundImage: 'radial-gradient(#e7e1d6 1px, transparent 1px)', backgroundSize: '18px 18px' }}>
@@ -175,6 +180,15 @@ export default function WhatsApp() {
                 <Button size="sm" icon={FileText} onClick={() => setBuilder('quote')}>Criar orçamento</Button>
                 <Button size="sm" variant="gradient" icon={Wand2} onClick={transform}>Transformar em pedido</Button>
                 {order && <Button size="sm" variant="outline" icon={ShoppingBag} onClick={() => setDrawer(order.id)}>#{order.number}</Button>}
+                {order && (
+                  <Button size="sm" variant="outline" icon={Activity} onClick={() => {
+                    const recs = db.receivables.filter((r) => r.orderId === order.id);
+                    const pago = recs.filter((r) => r.status === 'Pago').reduce((a, r) => a + r.amount, 0);
+                    const aberto = recs.filter((r) => ['Pendente', 'Atrasado'].includes(effectiveStatus(r))).reduce((a, r) => a + r.amount, 0);
+                    api.sendMessage(conv.id, `📦 Pedido #${order.number}\nPagamento: ${order.commercialStatus}${pago ? ` (pago ${money(pago)})` : ''}${aberto ? ` · em aberto ${money(aberto)} via ${paymentLabel[order.paymentMethod]}` : ''}\nProdução: ${order.productionStatus}\nPrevisão: ${fmtDate(order.dueDate)}`);
+                    toast.success('Status enviado ao cliente');
+                  }}>Pagamento e produção</Button>
+                )}
               </div>
 
               <div className="relative bg-white px-3 pb-3">
@@ -223,6 +237,10 @@ export default function WhatsApp() {
                 ) : (
                   <p className="text-sm text-ink-soft">Nenhum pedido vinculado.</p>
                 )}
+              </div>
+              <div>
+                <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-muted">Anexos recebidos</p>
+                {conv.attachments?.length ? conv.attachments.map((a) => <button key={a} onClick={() => toast.info('Download simulado', a)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-slate-50"><Paperclip className="h-3.5 w-3.5 text-ink-muted" /><span className="truncate">{a}</span></button>) : <p className="mb-3 text-sm text-ink-soft">Nenhum anexo.</p>}
               </div>
               <div>
                 <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-muted">Histórico do cliente</p>

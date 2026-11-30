@@ -19,9 +19,11 @@ export default function CashFlow() {
   return (
     <div>
       <PageHeader title="Fluxo de caixa" subtitle={`Saldo inicial da demo: ${money(db.settings.openingBalance)} · ${db.ledger.length} lançamentos realizados`} crumbs={[{ label: 'Financeiro', to: '/admin/financeiro' }, { label: 'Fluxo de caixa' }]} />
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Card><p className="text-xs text-ink-muted">Saldo atual</p><p className="text-2xl font-extrabold text-royal-700">{money(fin.balance)}</p></Card>
-        <Card><p className="text-xs text-ink-muted">Entradas previstas</p><p className="text-2xl font-extrabold text-emerald-600">+ {money(fin.toReceive)}</p></Card>
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <Card><p className="text-xs text-ink-muted">Saldo inicial (30 dias atrás)</p><p className="text-2xl font-extrabold">{money(real[0].saldo - real[0].receitas + real[0].despesas)}</p></Card>
+        <Card><p className="text-xs text-ink-muted">Saldo realizado (hoje)</p><p className="text-2xl font-extrabold text-royal-700">{money(fin.balance)}</p></Card>
+        <Card><p className="text-xs text-ink-muted">Variação no período</p>{(() => { const v = fin.balance - (real[0].saldo - real[0].receitas + real[0].despesas); return <p className={cls('text-2xl font-extrabold', v >= 0 ? 'text-emerald-600' : 'text-rose-600')}>{v >= 0 ? '+' : '−'} {money(Math.abs(v))}</p>; })()}</Card>
+        <Card><p className="text-xs text-ink-muted">Previsto: + {money(fin.toReceive)} / − {money(fin.toPay)}</p><p className="text-2xl font-extrabold text-emerald-600">{money(fin.toReceive - fin.toPay)}</p></Card>
         <Card><p className="text-xs text-ink-muted">Saldo projetado</p><p className={cls('text-2xl font-extrabold', fin.projected >= 0 ? 'text-grape-700' : 'text-rose-600')}>{money(fin.projected)}</p></Card>
       </div>
 

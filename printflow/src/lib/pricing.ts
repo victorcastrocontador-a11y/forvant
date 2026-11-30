@@ -1,5 +1,5 @@
 import type { Coupon, ItemConfig, OptionChoice, PriceBreakdown, Product, Settings, Urgency } from '../types';
-import { addBusinessDays, money, number, onlyDigits, today } from './format';
+import { addBusinessDays, isoDate, money, number, onlyDigits, today } from './format';
 
 /**
  * Calculadora de preços.
@@ -63,6 +63,7 @@ export function validateConfig(p: Product, cfg: ItemConfig): string[] {
   const errors: string[] = [];
   if (!Number.isFinite(cfg.quantity) || cfg.quantity < 1) errors.push('Informe a quantidade.');
   if (cfg.quantity < p.minQuantity) errors.push(`Quantidade mínima: ${number(p.minQuantity)} un.`);
+  if (p.maxQuantity && cfg.quantity > p.maxQuantity) errors.push(`Quantidade máxima: ${number(p.maxQuantity)} un.`);
   if (p.quantityMode === 'tiers' && !p.quantityTiers.some((t) => t.qty === cfg.quantity))
     errors.push('Escolha uma das quantidades disponíveis.');
   if (p.quantityMode === 'area') {
@@ -87,7 +88,9 @@ export function validateConfig(p: Product, cfg: ItemConfig): string[] {
 export function calculatePrice(p: Product, cfg: ItemConfig, ctx: PriceContext): PriceBreakdown {
   const errors = validateConfig(p, cfg);
   const qty = Math.max(0, cfg.quantity || 0);
-  const areaM2 = p.quantityMode === 'area' ? ((cfg.widthCm ?? 0) * (cfg.heightCm ?? 0)) / 10000 : 0;
+  // Regra de arredondamento por medida: área arredondada para cima em 0,01 m², cobrança mínima de 0,25 m² por peça.
+  const rawArea = p.quantityMode === 'area' ? ((cfg.widthCm ?? 0) * (cfg.heightCm ?? 0)) / 10000 : 0;
+  const areaM2 = p.quantityMode === 'area' ? Math.max(MIN_AREA_M2, Math.ceil(rawArea * 100 - 1e-9) / 100) : 0;
   const pages = p.quantityMode === 'booklet' ? cfg.pages ?? 0 : 0;
 
   const base = p.basePrice;
@@ -112,21 +115,35 @@ export function calculatePrice(p: Product, cfg: ItemConfig, ctx: PriceContext): 
         return areaM2 * qty;
       case 'perPage':
         return pages * qty;
+      case 'percent':
+        return 0; // calculado na segunda passada
       default:
         return 1;
     }
   };
 
   const summary: string[] = [];
-  if (p.quantityMode === 'area') summary.push(`${cfg.widthCm} x ${cfg.heightCm} cm (${areaM2.toFixed(2)} m²)`);
+  if (p.quantityMode === 'area') summary.push(`${cfg.widthCm} x ${cfg.heightCm} cm (${areaM2.toFixed(2)} m² cobrados)`);
   if (p.quantityMode === 'booklet') summary.push(`${pages} páginas`);
   summary.push(`${number(qty)} ${p.quantityMode === 'booklet' ? (qty === 1 ? 'exemplar' : 'exemplares') : qty === 1 ? 'unidade' : 'unidades'}`);
 
-  for (const s of selectedChoices(p, cfg)) {
-    const v = s.choice.price * mult(s.choice);
-    if (s.line === 'material') material += v;
-    else if (s.line === 'finish') finish += v;
+  const chosen = selectedChoices(p, cfg);
+  const add = (line: string, v: number) => {
+    if (line === 'material') material += v;
+    else if (line === 'finish') finish += v;
     else size += v;
+  };
+  for (const s of chosen) {
+    if (s.choice.mode === 'percent') continue;
+    add(s.line, s.choice.price * mult(s.choice));
+    extraDays += s.choice.days ?? 0;
+    summary.push(`${s.groupLabel}: ${s.choice.label}`);
+  }
+  // Segunda passada: adicionais percentuais sobre o subtotal (antes da urgência)
+  const basis = base + quantity + material + finish + size;
+  for (const s of chosen) {
+    if (s.choice.mode !== 'percent') continue;
+    add(s.line, (basis * s.choice.price) / 100);
     extraDays += s.choice.days ?? 0;
     summary.push(`${s.groupLabel}: ${s.choice.label}`);
   }
@@ -174,8 +191,11 @@ export function calculatePrice(p: Product, cfg: ItemConfig, ctx: PriceContext): 
   };
 }
 
-export function productionDeadline(days: number) {
-  return addBusinessDays(today(), days);
+export const MIN_AREA_M2 = 0.25;
+
+/** Data estimada pulando fins de semana e datas bloqueadas (feriados, recesso). */
+export function productionDeadline(days: number, blocked: string[] = []) {
+  return addBusinessDays(today(), days, blocked);
 }
 
 /** Menor preço possível para vitrines ("a partir de"). */
@@ -219,13 +239,27 @@ export function estimateShipping(cep: string, subtotal: number, s: Pick<Settings
 }
 
 export function findCoupon(coupons: Coupon[], code: string) {
-  const c = coupons.find((x) => x.code.toUpperCase() === code.trim().toUpperCase());
-  return c && c.active ? c : null;
+  return checkCoupon(coupons, code).coupon;
 }
 
-export function couponDiscount(c: Coupon | null, subtotal: number, shipping: number) {
+/** Valida cupom: ativo, vigência, limite de uso, cliente e categorias. */
+export function checkCoupon(coupons: Coupon[], code: string, ctx: { customerId?: string; categoryIds?: string[] } = {}): { coupon: Coupon | null; error?: string } {
+  const c = coupons.find((x) => x.code.toUpperCase() === code.trim().toUpperCase());
+  if (!c || !c.active) return { coupon: null, error: 'Cupom inválido ou inativo.' };
+  const t = isoDate(today());
+  if (c.validFrom && t < c.validFrom) return { coupon: null, error: `Cupom válido a partir de ${c.validFrom.split('-').reverse().join('/')}.` };
+  if (c.validTo && t > c.validTo) return { coupon: null, error: 'Cupom expirado.' };
+  if (c.usageLimit && c.used >= c.usageLimit) return { coupon: null, error: 'Limite de uso do cupom atingido.' };
+  if (c.customerId && ctx.customerId && c.customerId !== ctx.customerId) return { coupon: null, error: 'Cupom exclusivo de outro cliente.' };
+  if (c.categoryIds?.length && ctx.categoryIds && !ctx.categoryIds.some((x) => c.categoryIds!.includes(x)))
+    return { coupon: null, error: 'Cupom não vale para os produtos do carrinho.' };
+  return { coupon: c };
+}
+
+/** `eligible`: parte do subtotal das categorias aceitas pelo cupom (padrão = subtotal inteiro). */
+export function couponDiscount(c: Coupon | null, subtotal: number, shipping: number, eligible = subtotal) {
   if (!c || subtotal < c.minSubtotal) return 0;
-  if (c.type === 'percent') return round((subtotal * c.value) / 100);
-  if (c.type === 'fixed') return Math.min(c.value, subtotal);
+  if (c.type === 'percent') return round((eligible * c.value) / 100);
+  if (c.type === 'fixed') return Math.min(c.value, eligible);
   return shipping;
 }

@@ -1,7 +1,7 @@
 // Tipos de domínio da demo PrintFlow.
 // Em produção estes tipos seriam compartilhados com o backend (ex.: gerados a partir do schema do banco/OpenAPI).
 
-export type Role = 'admin' | 'atendimento' | 'producao' | 'financeiro';
+export type Role = 'admin' | 'atendimento' | 'producao' | 'financeiro' | 'contador';
 
 export type CommercialStatus =
   | 'Orçamento'
@@ -37,6 +37,8 @@ export type ExpenseCategory =
   | 'Manutenção'
   | 'Marketing'
   | 'Sistemas'
+  | 'Salários e pró-labore'
+  | 'Taxas de pagamento'
   | 'Outros';
 
 export type Recurrence = 'Única' | 'Semanal' | 'Mensal' | 'Anual';
@@ -52,7 +54,8 @@ export interface Category {
 export type ArtKind = 'card' | 'flyer' | 'sticker' | 'banner' | 'booklet' | 'invite' | 'menu' | 'sign';
 
 /** Como o preço de uma opção é multiplicado. */
-export type PriceMode = 'fixed' | 'perUnit' | 'perM2' | 'perPage';
+/** percent = % sobre o subtotal antes da urgência. */
+export type PriceMode = 'fixed' | 'perUnit' | 'perM2' | 'perPage' | 'percent';
 
 /** Em qual linha do resumo de cálculo a opção entra. */
 export type PriceLine = 'material' | 'finish' | 'size';
@@ -91,6 +94,15 @@ export type QuantityMode = 'tiers' | 'area' | 'booklet' | 'free';
 
 export interface Product {
   id: string;
+  /** Identificador público usado na URL. */
+  slug: string;
+  /** Nome do gabarito para download (simulado). */
+  template?: string;
+  displayOrder: number;
+  internalNotes: string;
+  maxQuantity?: number;
+  /** Incrementado a cada alteração de preço (versionamento). */
+  priceVersion: number;
   name: string;
   categoryId: string;
   shortDescription: string;
@@ -160,6 +172,8 @@ export interface OrderItem {
   price: number;
   days: number;
   artFileName?: string;
+  /** Versão da regra de preço usada — pedidos antigos preservam o preço original. */
+  priceVersion?: number;
 }
 
 export interface HistoryEntry {
@@ -224,8 +238,12 @@ export interface ChatMessage {
   quote?: { productName: string; summary: string[]; total: number; days: number; orderId?: string };
 }
 
+export type ConversationStatus = 'Aberta' | 'Aguardando cliente' | 'Resolvida';
+
 export interface Conversation {
   id: string;
+  status: ConversationStatus;
+  attachments?: string[];
   customerId?: string;
   name: string;
   phone: string;
@@ -240,6 +258,14 @@ export interface Conversation {
 export interface Receivable {
   id: string;
   code: string;
+  /** Valores do pedido (bruto, desconto, frete) — amount é o líquido desta parcela. */
+  gross?: number;
+  discount?: number;
+  freight?: number;
+  installment?: { n: number; of: number };
+  transactionId?: string;
+  /** Taxa da operadora registrada separadamente no recebimento. */
+  fee?: number;
   orderId?: string;
   customerId?: string;
   customerName: string;
@@ -255,6 +281,11 @@ export interface Receivable {
 export interface Payable {
   id: string;
   code: string;
+  costCenter?: string;
+  notes?: string;
+  paymentAccount?: string;
+  /** 'none': sem lançamentos automáticos (ex.: reembolso, já contabilizado); 'paymentOnly': provisão já feita (ex.: compra de ativo). */
+  accounting?: 'none' | 'paymentOnly';
   supplier: string;
   category: ExpenseCategory;
   description: string;
@@ -284,6 +315,10 @@ export type ArtStatus = 'Aguardando análise' | 'Aprovada' | 'Reprovada';
 
 export interface ArtFile {
   id: string;
+  itemId?: string;
+  fileType?: string;
+  versions?: { fileName: string; at: string; by: string }[];
+  customerApprovedAt?: string;
   fileName: string;
   customerId: string;
   customerName: string;
@@ -314,6 +349,14 @@ export interface Activity {
 
 export interface Coupon {
   code: string;
+  validFrom?: string;
+  validTo?: string;
+  usageLimit?: number;
+  used: number;
+  /** Restringe a categorias de produto (vazio = todas). */
+  categoryIds?: string[];
+  /** Restringe a um cliente (vazio = geral). */
+  customerId?: string;
   type: 'percent' | 'fixed' | 'shipping';
   value: number;
   minSubtotal: number;
@@ -321,7 +364,14 @@ export interface Coupon {
   active: boolean;
 }
 
+export type ProductionRule = 'pagamento' | 'aprovacao' | 'ambos';
+
 export interface Settings {
+  productionRule: ProductionRule;
+  blockedDates: string[];
+  cardFeePct: number;
+  maxInstallments: number;
+  costCenters: string[];
   companyName: string;
   phone: string;
   whatsapp: string;
@@ -334,6 +384,121 @@ export interface Settings {
   localDeliveryPrice: number;
   freeShippingFrom: number;
   quickReplies: string[];
+}
+
+/* ---------------- Contabilidade ---------------- */
+
+export type AccountGroup = 'ativo' | 'passivo' | 'pl' | 'receita' | 'custo' | 'despesa';
+
+export interface Account {
+  code: string;
+  name: string;
+  group: AccountGroup;
+  nature: 'D' | 'C';
+  synthetic: boolean;
+  parent?: string;
+  active: boolean;
+  allowManual: boolean;
+  costCenter?: string;
+  /** Classificação no balanço: circulante ou não circulante. */
+  current?: boolean;
+}
+
+export interface JournalLine {
+  account: string;
+  debit: number;
+  credit: number;
+  costCenter?: string;
+  assetId?: string;
+}
+
+export type EntryStatus = 'rascunho' | 'contabilizado' | 'estornado';
+export type EntryOriginType = 'order' | 'receivable' | 'payable' | 'cash' | 'asset' | 'depreciation' | 'manual' | 'opening' | 'closing' | 'reversal' | 'refund' | 'discount';
+
+export interface JournalEntry {
+  id: string;
+  number: number;
+  competence: string; // AAAA-MM-DD
+  createdAt: string;
+  history: string;
+  lines: JournalLine[];
+  origin: { type: EntryOriginType; id?: string; label: string; kind?: string };
+  document?: string;
+  attachment?: string;
+  status: EntryStatus;
+  reversalOf?: string;
+  reversedBy?: string;
+  user: string;
+}
+
+export type AssetCategory = 'Máquinas e equipamentos' | 'Móveis e utensílios' | 'Computadores e periféricos' | 'Veículos';
+
+export interface Asset {
+  id: string;
+  code: string;
+  description: string;
+  category: AssetCategory;
+  acquiredAt: string;
+  document: string;
+  supplier: string;
+  value: number;
+  residual: number;
+  lifeMonths: number;
+  method: 'linear';
+  costCenter: string;
+  responsible: string;
+  disposedAt?: string;
+  disposalReason?: string;
+  attachments?: string[];
+}
+
+export interface PeriodState {
+  status: 'aberto' | 'fechado';
+  log: { at: string; by: string; action: 'fechado' | 'reaberto'; reason?: string }[];
+}
+
+export interface YearClose {
+  year: number;
+  entryId: string;
+  at: string;
+  by: string;
+  reversed?: { at: string; by: string; reason: string };
+}
+
+export interface AccountingMap {
+  customers: string;
+  suppliers: string;
+  sales: string;
+  freightRevenue: string;
+  discounts: string;
+  refunds: string;
+  fees: string;
+  depreciationExpense: string;
+  accumulatedDepreciation: string;
+  disposalLoss: string;
+  retainedEarnings: string;
+  cash: Record<PaymentMethod, string>;
+  expense: Record<ExpenseCategory, string>;
+  assets: Record<AssetCategory, string>;
+}
+
+export interface AuditLog {
+  id: string;
+  at: string;
+  user: string;
+  module: string;
+  action: string;
+  detail: string;
+}
+
+export interface PriceChange {
+  id: string;
+  at: string;
+  user: string;
+  productId: string;
+  productName: string;
+  version: number;
+  changes: string[];
 }
 
 export interface DbState {
@@ -352,6 +517,15 @@ export interface DbState {
   coupons: Coupon[];
   settings: Settings;
   cart: CartItem[];
+  accounts: Account[];
+  journal: JournalEntry[];
+  assets: Asset[];
+  periods: Record<string, PeriodState>;
+  yearCloses: YearClose[];
+  depreciationRuns: Record<string, string>;
+  accountingMap: AccountingMap;
+  audit: AuditLog[];
+  priceHistory: PriceChange[];
   sessionCustomerId: string | null;
   adminUserId: string;
 }

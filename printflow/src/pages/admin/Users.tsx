@@ -11,7 +11,7 @@ import { cls, relativeTime, uid } from '../../lib/format';
  * Usuários e permissões simulados.
  * TODO(autenticação real): convites por e-mail, senha com hash, 2FA e checagem de permissão (RBAC) em cada endpoint.
  */
-const roles: Role[] = ['admin', 'atendimento', 'producao', 'financeiro'];
+const roles: Role[] = ['admin', 'atendimento', 'producao', 'financeiro', 'contador'];
 const colors = ['from-royal-600 to-grape-600', 'from-magenta-500 to-grape-600', 'from-tangerine-500 to-sun-400', 'from-emerald-500 to-royal-600'];
 
 export default function Users() {

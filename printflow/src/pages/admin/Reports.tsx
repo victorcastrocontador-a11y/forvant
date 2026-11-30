@@ -1,5 +1,9 @@
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from 'recharts';
-import { Award, Download, FileBarChart, MessageCircle, PieChart as PieIcon, Users } from 'lucide-react';
+import { AlarmClock, Award, Download, FileBarChart, ListOrdered, MessageCircle, PieChart as PieIcon, TrendingUp, Users } from 'lucide-react';
+import { downloadCsv, num } from '../../lib/csv';
+import { COMMERCIAL_STATUSES } from '../../components/admin/OrderDrawer';
+import { StatusBadge } from '../../components/StatusBadge';
+import { fmtDate, parseDate, today } from '../../lib/format';
 import { useStore } from '../../store/StoreContext';
 import { Button, Card, CardHeader, PageHeader } from '../../components/ui';
 import { useToast } from '../../components/Toast';
@@ -8,7 +12,7 @@ import { axisTick, moneyTick, tooltipStyle } from '../../lib/chart';
 import { money } from '../../lib/format';
 
 export default function Reports() {
-  const { db } = useStore();
+  const { db, api } = useStore();
   const toast = useToast();
   const sales = db.orders.filter(isSale);
   const byProduct = salesByProduct(db);
@@ -22,14 +26,31 @@ export default function Reports() {
   const quotes = db.orders.filter((o) => o.history.some((h) => h.text === 'Orçamento criado'));
   const converted = quotes.filter((o) => !['Orçamento', 'Aguardando aprovação'].includes(o.commercialStatus)).length;
   const cancelled = db.orders.filter((o) => o.commercialStatus === 'Cancelado').length;
+  const ticket = sales.length ? sales.reduce((a, o) => a + o.total, 0) / sales.length : 0;
+  const byStatus = COMMERCIAL_STATUSES.map((s) => ({ name: s, value: db.orders.filter((o) => o.commercialStatus === s).length })).filter((x) => x.value);
+  const late = db.orders.filter((o) => isSale(o) && parseDate(o.dueDate) < today() && !['Pronto para retirada', 'Enviado', 'Concluído'].includes(o.productionStatus));
+  // Margem estimada: receita do pedido − custos lançados em contas a pagar vinculadas ao pedido
+  const margins = sales
+    .map((o) => {
+      const cost = db.payables.filter((p) => p.orderId === o.id && p.status !== 'Cancelado' && p.accounting !== 'none').reduce((a, p) => a + p.amount, 0);
+      return { o, cost, margin: o.total - cost, pct: o.total ? ((o.total - cost) / o.total) * 100 : 0 };
+    })
+    .filter((m) => m.cost > 0);
+  const exportAll = () => {
+    downloadCsv('relatorio-vendas.csv', [['Pedido', 'Data', 'Cliente', 'Canal', 'Status', 'Produção', 'Total', 'Custos vinculados', 'Margem'], ...sales.map((o) => { const c = db.payables.filter((p) => p.orderId === o.id && p.status !== 'Cancelado' && p.accounting !== 'none').reduce((a, p) => a + p.amount, 0); return [o.number, fmtDate(o.createdAt), o.customerName, o.channel, o.commercialStatus, o.productionStatus, num(o.total), num(c), num(o.total - c)]; })]);
+    api.logExport('Relatório de vendas (CSV)');
+    toast.success('Relatório exportado em CSV');
+  };
 
   return (
     <div>
-      <PageHeader title="Relatórios" subtitle="Indicadores de vendas, produtos, canais e clientes." crumbs={[{ label: 'Relatórios' }]} actions={<Button variant="outline" icon={Download} onClick={() => toast.info('Exportação simulada', 'Em produção, geraria PDF/Excel no backend.')}>Exportar PDF</Button>} />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <PageHeader title="Relatórios" subtitle="Indicadores de vendas, produtos, canais e clientes." crumbs={[{ label: 'Relatórios' }]} actions={<><Button variant="outline" icon={Download} onClick={exportAll}>Exportar CSV</Button><Button variant="ghost" onClick={() => toast.info('PDF simulado', 'Em produção, o PDF seria gerado no backend.')}>PDF</Button></>} />
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <Card><p className="text-xs text-ink-muted">Faturamento (pedidos válidos)</p><p className="text-2xl font-extrabold">{money(sales.reduce((a, o) => a + o.total, 0))}</p></Card>
         <Card><p className="text-xs text-ink-muted">Pedidos</p><p className="text-2xl font-extrabold">{sales.length}</p></Card>
         <Card><p className="text-xs text-ink-muted">Conversão de orçamentos</p><p className="text-2xl font-extrabold text-emerald-600">{quotes.length ? Math.round((converted / quotes.length) * 100) : 0}%</p></Card>
+        <Card><p className="text-xs text-ink-muted">Ticket médio</p><p className="text-2xl font-extrabold">{money(ticket)}</p></Card>
+        <Card><p className="text-xs text-ink-muted">Pedidos em atraso</p><p className="text-2xl font-extrabold text-tangerine-600">{late.length}</p></Card>
         <Card><p className="text-xs text-ink-muted">Taxa de cancelamento</p><p className="text-2xl font-extrabold text-rose-600">{db.orders.length ? Math.round((cancelled / db.orders.length) * 100) : 0}%</p></Card>
       </div>
 
@@ -99,6 +120,34 @@ export default function Reports() {
               </li>
             ))}
           </ol>
+        </Card>
+        <Card>
+          <CardHeader title="Pedidos por status" icon={ListOrdered} iconClass="bg-royal-50 text-royal-600" />
+          <ul className="space-y-2">
+            {byStatus.map((s) => (
+              <li key={s.name} className="flex items-center gap-3 text-sm">
+                <span className="w-44"><StatusBadge status={s.name} /></span>
+                <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"><span className="block h-full rounded-full bg-royal-600" style={{ width: `${(s.value / db.orders.length) * 100}%` }} /></span>
+                <b className="w-8 text-right">{s.value}</b>
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <Card>
+          <CardHeader title="Pedidos em atraso" subtitle="Prazo vencido e ainda não pronto" icon={AlarmClock} iconClass="bg-tangerine-50 text-tangerine-500" />
+          {late.length ? (
+            <ul className="divide-y divide-slate-50 text-sm">
+              {late.map((o) => <li key={o.id} className="flex items-center justify-between gap-2 py-2"><span><b>#{o.number}</b> {o.customerName}<span className="block text-xs text-rose-600">prazo {fmtDate(o.dueDate)}</span></span><StatusBadge status={o.productionStatus} /></li>)}
+            </ul>
+          ) : <p className="text-sm text-ink-soft">Nenhum pedido atrasado. 🎉</p>}
+        </Card>
+        <Card className="xl:col-span-2">
+          <CardHeader title="Margem estimada por pedido" subtitle="Receita − custos lançados em contas a pagar vinculadas ao pedido" icon={TrendingUp} iconClass="bg-emerald-50 text-emerald-600" />
+          {margins.length ? (
+            <ul className="divide-y divide-slate-50 text-sm">
+              {margins.map(({ o, cost, margin, pct }) => <li key={o.id} className="grid grid-cols-2 gap-2 py-2 sm:grid-cols-5"><span><b>#{o.number}</b> {o.customerName}</span><span className="text-right">Receita {money(o.total)}</span><span className="text-right text-magenta-600">Custos {money(cost)}</span><span className="text-right font-bold">{money(margin)}</span><span className={`text-right font-bold ${pct >= 30 ? 'text-emerald-600' : 'text-amber-600'}`}>{pct.toFixed(0)}%</span></li>)}
+            </ul>
+          ) : <p className="text-sm text-ink-soft">Vincule despesas a um pedido em Contas a pagar para ver a margem.</p>}
         </Card>
       </div>
     </div>

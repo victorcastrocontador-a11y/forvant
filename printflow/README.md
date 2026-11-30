@@ -1,6 +1,6 @@
 # PrintFlow — demo de gráfica online
 
-Demo navegável de um sistema completo para gráfica: **loja online com calculadora de preços**, **checkout**, **área do cliente** e **backoffice** com pedidos, orçamentos, atendimento WhatsApp simulado, produção, artes, clientes, produtos, regras de preço e **módulo financeiro próprio** integrado aos pedidos.
+Demo navegável de um sistema completo para gráfica: **loja online com calculadora de preços**, **checkout**, **área do cliente** e **backoffice** com pedidos, orçamentos, atendimento WhatsApp simulado, produção, artes, clientes, produtos, regras de preço e **módulo financeiro próprio** integrado aos pedidos e **módulo contábil e patrimonial** em partidas dobradas (diário, razão, balancete, balanço, DRE, depreciação, fechamento mensal e zeramento anual) — cobrindo a especificação do MVP v0.1.
 
 Roda 100% no navegador: sem backend, sem APIs externas. Todos os dados são fictícios e as alterações ficam salvas no **LocalStorage**.
 
@@ -52,11 +52,16 @@ O `/dist` é um SPA estático. Em hospedagens (Netlify, Vercel, S3 + CloudFront,
 6. *WhatsApp*: abra uma conversa → **Criar orçamento** → configure → *Salvar e enviar na conversa* → **Transformar em pedido**.
 7. *Financeiro*, *Contas a pagar/receber* e *Fluxo de caixa*: os indicadores e gráficos recalculam na hora.
 8. No canto superior direito, troque o usuário para **Produção** ou **Financeiro** e veja os menus mudarem.
-9. *Configurações → Restaurar dados da demo* volta tudo ao estado inicial.
+9. **Contabilidade** → *Lançamentos*: veja a venda do pedido criado no passo 3 (D Clientes · C Receita de vendas). Crie um lançamento manual desequilibrado para ver o bloqueio e depois estorne um lançamento.
+10. *Patrimônio* → **Calcular depreciação** do mês atual. *Fechamento* → feche o mês anterior e **encerre o exercício anterior** (zeramento). *Balanço* e *Balancete* confirmam que tudo continua batendo.
+11. *Logs de auditoria* mostra cada ação feita acima, com usuário e horário.
+12. *Configurações → Restaurar dados da demo* volta tudo ao estado inicial.
 
 Contas de cliente de demonstração (qualquer senha): `compras@graodourado.demo`, `livia.moraes@email.demo`, `contato@bemestar.demo`.
 
-Cupons: `PRINT10` (10%), `BEMVINDO` (R$ 20 acima de R$ 100), `FRETEGRATIS` (acima de R$ 150).
+Cupons: `PRINT10` (10%), `BEMVINDO` (R$ 20 acima de R$ 100), `FRETEGRATIS` (acima de R$ 150), `CARTAO15` (só cartões de visita), `BLACK25` (expirado — para ver a validação).
+
+Perfis do backoffice: Administrador, Atendimento, Produção, Financeiro e **Contabilidade** (troque no canto superior direito).
 
 ---
 
@@ -73,12 +78,16 @@ printflow/
     ├── types.ts                 # Tipos de domínio
     ├── data/
     │   ├── catalog.ts           # Categorias, 12 produtos e cupons
+    │   ├── accountingSeed.ts    # Exercício anterior, bens patrimoniais e contabilização dos dados da demo
     │   └── seed.ts              # Clientes, pedidos, conversas, financeiro, artes, usuários
     ├── lib/
     │   ├── pricing.ts           # Calculadora de preços, validação, frete simulado, cupons
     │   ├── finance.ts           # Saldo, séries do fluxo de caixa, projeções e relatórios
     │   ├── format.ts            # Moeda, datas, máscaras
     │   └── chart.ts             # Estilos compartilhados dos gráficos
+    │   ├── accounting.ts        # Plano de contas, partidas dobradas, estorno, relatórios, depreciação, encerramento
+    │   ├── postings.ts          # Lançamentos automáticos (venda, recebimento, despesa, reembolso, caixa)
+    │   └── csv.ts               # Exportação CSV
     ├── store/StoreContext.tsx   # Estado global + regras de integração + LocalStorage
     ├── hooks/useSimulatedLoading.ts
     ├── components/
@@ -97,6 +106,8 @@ printflow/
         └── admin/               # Dashboard, Pedidos, Orçamentos, WhatsApp, Clientes, Produtos,
                                  # Regras de preço, Artes, Produção, Financeiro, Contas a pagar,
                                  # Contas a receber, Fluxo de caixa, Relatórios, Usuários, Configurações
+                                 # accounting/: Lançamentos, Razão, Balancete, Balanço, DRE, Patrimônio,
+                                 #             Fechamento, Plano de contas, Auditoria
 ```
 
 ## Rotas
@@ -106,7 +117,8 @@ printflow/
 | `/` · `/categorias` · `/produtos` · `/produto/:id` | `/admin` · `/admin/pedidos` · `/admin/orcamentos` · `/admin/whatsapp` |
 | `/carrinho` · `/checkout` · `/pedido-confirmado/:id` | `/admin/clientes` · `/admin/produtos` · `/admin/precos` · `/admin/artes` |
 | `/login` · `/minha-conta` | `/admin/producao` · `/admin/financeiro` · `/admin/contas-a-pagar` |
-| `/meus-pedidos` · `/meus-pedidos/:id` | `/admin/contas-a-receber` · `/admin/fluxo-de-caixa` · `/admin/relatorios` · `/admin/usuarios` · `/admin/configuracoes` |
+| `/meus-pedidos` · `/meus-pedidos/:id` | `/admin/contas-a-receber` · `/admin/fluxo-de-caixa` · `/admin/relatorios` · `/admin/usuarios` · `/admin/configuracoes` · `/admin/auditoria` |
+| | **Contabilidade:** `/admin/lancamentos` · `/admin/razao` · `/admin/balancete` · `/admin/balanco` · `/admin/dre` · `/admin/patrimonio` · `/admin/fechamento` · `/admin/plano-de-contas` |
 
 ---
 
@@ -123,7 +135,13 @@ Preço final = preço base
             − cupom ou desconto
 ```
 
-Cada opção define **como é cobrada**: valor fixo, por unidade, por m² ou por página, e quantos **dias extras** de produção adiciona. Tudo é editável em *Produtos* e *Regras de preço*, com simulador ao lado. O preço é **recalculado novamente ao criar o pedido** (`placeOrder` / `createQuote` em `StoreContext.tsx`), usando os dados atuais do produto.
+Cada opção define **como é cobrada**: valor fixo, por unidade, por m², por página ou **percentual sobre o subtotal**, e quantos **dias extras** de produção adiciona. Tudo é editável em *Produtos* e *Regras de preço*, com simulador ao lado.
+
+- **Medidas:** área arredondada para cima em 0,01 m², cobrança mínima de 0,25 m², limites de largura/altura por produto.
+- **Quantidade:** faixas, mínimo e máximo por produto.
+- **Prazo:** prazo padrão + dias extras por acabamento; urgência reduz o prazo; a data estimada pula fins de semana e **datas bloqueadas** (Configurações).
+- **Cupons:** percentual, valor fixo ou frete grátis; pedido mínimo, vigência, limite de usos, uso por cliente e restrição por categoria.
+- **Versionamento:** cada alteração de preço cria uma nova versão (`priceVersion`) com histórico de quem mudou e o quê; os itens do pedido guardam a versão e o valor da época. O preço é **recalculado novamente ao criar o pedido** (`placeOrder` / `createQuote` em `StoreContext.tsx`), usando os dados atuais do produto.
 
 ## Regras de integração implementadas
 
@@ -135,7 +153,36 @@ Cada opção define **como é cobrada**: valor fixo, por unidade, por m² ou por
 - Aprovar arte → pedido *Aprovado para produção*; reprovar → volta para *Aguardando arte*.
 - Vencimento passado em conta pendente → exibida como **Atrasado**.
 - Todas as mudanças de status ficam no **histórico** do pedido, com usuário e data.
+- **Parcelas no cartão** → uma conta a receber por vencimento; o pedido vira *Pago* quando todas forem recebidas.
+- **Taxa da operadora** registrada separadamente no recebimento (despesa financeira + saída de caixa).
+- **Desconto após a criação** → ajusta o saldo a receber, grava no histórico e lança *Descontos concedidos*.
+- **Regra para iniciar a produção** configurável: pagamento confirmado, arte aprovada ou ambos.
 - Dashboards e gráficos são **recalculados** a cada alteração.
+
+## Contabilidade e patrimônio
+
+Módulo em `src/lib/accounting.ts` (motor) e `src/lib/postings.ts` (lançamentos automáticos). Toda operação de negócio gera lançamento em **partidas dobradas**; lançamentos desequilibrados são bloqueados e nada é apagado — correções são feitas por **estorno**.
+
+| Evento | Lançamento automático |
+|---|---|
+| Pedido criado | D Clientes (líquido) · D Descontos concedidos · C Receita de vendas · C Receita de fretes |
+| Recebimento | D Caixa/Banco (líquido da taxa) · D Taxas de pagamento · C Clientes |
+| Pedido cancelado sem recebimento | Estorno da venda |
+| Reembolso | D Devoluções e cancelamentos · C Banco |
+| Conta a pagar lançada / paga | D Despesa ou Custo (conforme categoria) · C Fornecedores → D Fornecedores · C Caixa/Banco |
+| Compra de bem | D Imobilizado · C Fornecedores ou Banco |
+| Depreciação mensal | D Depreciação · C Depreciação acumulada (por bem e centro de custo) |
+| Baixa de bem | D Depreciação acumulada · D Perda na baixa · C Imobilizado |
+| Encerramento anual | Zera receitas, custos e despesas contra Lucros acumulados |
+
+- **Plano de contas** hierárquico (sintéticas/analíticas, natureza, grupo, centro de custo, permissão de lançamento manual, ativa/inativa) e **parametrização** das contas usadas por categoria financeira, forma de pagamento e tipo de bem.
+- **Lançamentos:** manual com várias linhas, rascunho, duplicar (recorrente), anexo, documento de origem, centro de custo, filtros e exportação do diário.
+- **Relatórios:** livro razão com saldo corrido, balancete (com checagem débitos = créditos), balanço com comparação entre datas e drill-down até os lançamentos, DRE mensal/anual com % sobre a receita e comparação. Todos indicam período e data de emissão.
+- **Fechamento:** conferências (desequilíbrio, rascunhos, depreciação, contas sem parametrização), bloqueio de período, reabertura com motivo, e **zeramento anual** com simulação, confirmação e estorno controlado.
+- Fechar/reabrir períodos e editar o plano de contas exigem perfil Administrador ou Contabilidade.
+- A carga inicial traz o exercício anterior completo (aberto para você testar o encerramento) e o atual consolidado mês a mês; caixa, clientes e fornecedores contábeis batem com o financeiro.
+
+> O plano de contas, a depreciação (linear) e os encerramentos são **gerenciais**: devem ser validados pelo contador responsável antes de uso oficial.
 
 ---
 
@@ -152,7 +199,9 @@ Cada opção define **como é cobrada**: valor fixo, por unidade, por m² ou por
 | Frete | Cálculo fictício pelo primeiro dígito do CEP |
 | WhatsApp | Conversas locais, respostas automáticas do "cliente" após o envio |
 | E-mails e notificações | Toasts e feed de atividades |
-| Exportações | CSV de pedidos é real; PDF de relatórios é simulado |
+| Exportações | CSV de pedidos, relatórios, diário, razão, balancete, balanço, DRE e auditoria é real (registrado na auditoria); PDF é simulado |
+| Recuperação de acesso | Formulário e registro em auditoria; o e-mail não é enviado |
+| Auditoria | Registro no LocalStorage; em produção, tabela append-only com retenção |
 | Carregamento | Skeletons com latência artificial (`useSimulatedLoading`) |
 
 ## O que exige backend e APIs reais
@@ -176,6 +225,6 @@ Os pontos estão marcados no código com `TODO(...)`:
 
 ## Dados mockados
 
-12 produtos · 8 categorias · 17 pedidos (15 pedidos + 2 orçamentos) · 10 clientes · 8 conversas de WhatsApp · 15 contas a receber · 8 contas a pagar · 6 artes · 4 usuários · 30+ lançamentos de caixa. Nomes, telefones (`(11) 98000-xxxx`) e e-mails (`*.demo`) são fictícios. As datas são relativas ao primeiro acesso, para a demo sempre parecer atual.
+12 produtos · 8 categorias · 17 pedidos (15 pedidos + 2 orçamentos) · 10 clientes · 8 conversas de WhatsApp · 15 contas a receber · 8 contas a pagar · 6 artes · 5 usuários · 38 movimentos de caixa · 6 bens patrimoniais · ~175 lançamentos contábeis (exercício anterior + atual) · 6 cupons. Nomes, telefones (`(11) 98000-xxxx`) e e-mails (`*.demo`) são fictícios. As datas são relativas ao primeiro acesso, para a demo sempre parecer atual.
 
 Identidade visual e ilustrações foram criadas para esta demo (SVG próprio, sem imagens externas). A única dependência de rede opcional é a fonte *Plus Jakarta Sans* do Google Fonts; sem internet, a interface usa a fonte do sistema.

@@ -29,7 +29,7 @@ export default function Cart() {
           <EmptyState icon={ShoppingCart} title="Seu carrinho está vazio" description="Configure um produto e ele aparecerá aqui com todas as opções escolhidas." action={<Link to="/produtos"><Button>Explorar produtos</Button></Link>} />
         </Card>
       ) : (
-        <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_360px]">
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="space-y-4">
             {rows.map(({ ci, p, b }, i) => {
               const tiers = p.quantityMode === 'tiers';

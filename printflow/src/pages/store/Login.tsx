@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogIn, UserPlus } from 'lucide-react';
 import { useStore } from '../../store/StoreContext';
-import { Breadcrumbs, Button, Card, Field, Input, Tabs } from '../../components/ui';
+import { Breadcrumbs, Button, Card, Field, Input, Modal, Tabs } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { Logo } from '../../components/ProductArt';
 import { maskPhone, onlyDigits } from '../../lib/format';
@@ -17,6 +17,9 @@ export default function Login() {
   const toast = useToast();
   const navigate = useNavigate();
   const [tab, setTab] = useState<'login' | 'cadastro'>('login');
+  const [forgot, setForgot] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetSent, setResetSent] = useState(false);
   const [email, setEmail] = useState('');
   const [pass, setPass] = useState('');
   const [reg, setReg] = useState({ name: '', email: '', phone: '', city: '', pass: '' });
@@ -63,6 +66,7 @@ export default function Login() {
             <Field label="E-mail"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></Field>
             <Field label="Senha"><Input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete="current-password" /></Field>
             {err.login && <p className="text-sm text-rose-600">{err.login}</p>}
+            <button type="button" onClick={() => { setForgot(true); setResetSent(false); setResetEmail(email); }} className="text-sm font-semibold text-royal-600 hover:underline">Esqueci minha senha</button>
             <Button type="submit" className="w-full" size="lg" icon={LogIn} loading={loading}>Entrar</Button>
             <div className="rounded-xl bg-slate-50 p-3 text-xs text-ink-soft">
               <p className="font-semibold text-ink">Contas de demonstração (qualquer senha):</p>
@@ -84,6 +88,13 @@ export default function Login() {
           </form>
         )}
       </Card>
+      <Modal open={forgot} onClose={() => setForgot(false)} size="sm" title="Recuperar acesso" subtitle="Enviaremos um link para criar uma nova senha." footer={resetSent ? <Button onClick={() => setForgot(false)}>Fechar</Button> : <><Button variant="outline" onClick={() => setForgot(false)}>Cancelar</Button><Button onClick={() => { if (!/^\S+@\S+\.\S+$/.test(resetEmail)) return toast.error('Informe um e-mail válido'); api.requestPasswordReset(resetEmail); setResetSent(true); }}>Enviar link</Button></>}>
+        {resetSent ? (
+          <p className="text-sm text-ink-soft">Se <b>{resetEmail}</b> estiver cadastrado, você receberá um link válido por 30 minutos. <span className="text-ink-muted">(Envio simulado nesta demo.)</span></p>
+        ) : (
+          <Field label="E-mail da conta"><Input type="email" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} autoFocus /></Field>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -69,7 +69,7 @@ export function Tooltip({ label, children, side = 'top', align = 'center' }: { l
       <span
         role="tooltip"
         className={cls(
-          'pointer-events-none invisible absolute z-50 whitespace-nowrap rounded-lg bg-ink px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition group-hover/tt:visible group-hover/tt:opacity-100 group-focus-within/tt:visible group-focus-within/tt:opacity-100',
+          'pointer-events-none absolute z-50 hidden whitespace-nowrap rounded-lg bg-ink px-2 py-1 text-[11px] font-medium text-white shadow-lg group-hover/tt:block group-focus-within/tt:block',
           side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2',
           align === 'center' ? 'left-1/2 -translate-x-1/2' : 'right-0',
         )}

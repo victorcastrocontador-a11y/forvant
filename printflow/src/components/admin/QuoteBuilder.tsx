@@ -78,7 +78,7 @@ export function QuoteBuilder({ open, onClose, preset, conversationId, sendLabel,
         </>
       }
     >
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Cliente">

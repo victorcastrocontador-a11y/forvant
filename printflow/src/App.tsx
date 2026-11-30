@@ -29,6 +29,15 @@ import CashFlow from './pages/admin/CashFlow';
 import Reports from './pages/admin/Reports';
 import UsersPage from './pages/admin/Users';
 import SettingsPage from './pages/admin/Settings';
+import ChartOfAccounts from './pages/admin/accounting/ChartOfAccounts';
+import Journal from './pages/admin/accounting/Journal';
+import Ledger from './pages/admin/accounting/Ledger';
+import TrialBalance from './pages/admin/accounting/TrialBalance';
+import BalanceSheet from './pages/admin/accounting/BalanceSheet';
+import Dre from './pages/admin/accounting/Dre';
+import Assets from './pages/admin/accounting/Assets';
+import Closing from './pages/admin/accounting/Closing';
+import Audit from './pages/admin/accounting/Audit';
 
 export default function App() {
   return (
@@ -64,6 +73,15 @@ export default function App() {
         <Route path="relatorios" element={<Reports />} />
         <Route path="usuarios" element={<UsersPage />} />
         <Route path="configuracoes" element={<SettingsPage />} />
+        <Route path="plano-de-contas" element={<ChartOfAccounts />} />
+        <Route path="lancamentos" element={<Journal />} />
+        <Route path="razao" element={<Ledger />} />
+        <Route path="balancete" element={<TrialBalance />} />
+        <Route path="balanco" element={<BalanceSheet />} />
+        <Route path="dre" element={<Dre />} />
+        <Route path="patrimonio" element={<Assets />} />
+        <Route path="fechamento" element={<Closing />} />
+        <Route path="auditoria" element={<Audit />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Route>
     </Routes>

@@ -25,14 +25,14 @@ export const addDays = (d: Date | string, n: number) => {
   return base;
 };
 
-/** Soma dias úteis (pula sábado e domingo). */
-export const addBusinessDays = (d: Date, n: number) => {
+/** Soma dias úteis, pulando sábado, domingo e datas bloqueadas (AAAA-MM-DD). */
+export const addBusinessDays = (d: Date, n: number, blocked: string[] = []) => {
   const r = new Date(d);
   let left = n;
   while (left > 0) {
     r.setDate(r.getDate() + 1);
     const wd = r.getDay();
-    if (wd !== 0 && wd !== 6) left--;
+    if (wd !== 0 && wd !== 6 && !blocked.includes(isoDate(r))) left--;
   }
   return r;
 };
