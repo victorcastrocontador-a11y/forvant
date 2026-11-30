@@ -19,3 +19,11 @@
   .scrollbar-thin::-webkit-scrollbar-thumb { @apply rounded-full bg-slate-300; }
   .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
 }
+
+/* Impressão do documento da OP: só a área do documento aparece */
+@media print {
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute; left: 0; top: 0; width: 100%; max-width: none; padding: 0; }
+  @page { size: A4; margin: 12mm; }
+}

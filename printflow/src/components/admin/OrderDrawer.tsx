@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { BadgePercent, Ban, BookOpen, CheckCircle2, Download, FileText, MessageCircle, Phone, Receipt, RotateCcw, Save, Wand2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { OpCreateModal } from './OpCreateModal';
+import { isReleased } from '../../lib/production';
+import { BadgePercent, Ban, Factory, BookOpen, CheckCircle2, Download, FileText, MessageCircle, Phone, Receipt, RotateCcw, Save, Wand2 } from 'lucide-react';
 import type { CommercialStatus, ProductionStatus } from '../../types';
-import { attempt, canSeeMoney, effectiveStatus, useCurrentUser, useStore } from '../../store/StoreContext';
+import { attempt, canSeeMoney, effectiveStatus, OP_PERM, useCurrentUser, useStore } from '../../store/StoreContext';
 import { Button, Card, ConfirmDialog, Drawer, Field, Input, Modal, Select, Textarea } from '../ui';
 import { ChannelBadge, StatusBadge } from '../StatusBadge';
 import { HistoryList, PRODUCTION_FLOW } from '../OrderTimeline';
@@ -19,19 +21,23 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
   const [confirm, setConfirm] = useState<null | 'cancel' | 'refund'>(null);
   const [statusNote, setStatusNote] = useState('');
   const [disc, setDisc] = useState<null | { amount: string; reason: string }>(null);
+  const [opModal, setOpModal] = useState(false);
+  const navigate = useNavigate();
   const user = useCurrentUser();
   const showMoney = canSeeMoney(user.role);
 
   useEffect(() => setNotes(o?.notes ?? ''), [o?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!o) return null;
+  const allOps = db.productionOrders.filter((x) => x.orderId === o.id && !x.simulated);
+  const ops = allOps.filter((x) => x.status !== 'Cancelada' && x.status !== 'Concluída');
   const recs = db.receivables.filter((r) => r.orderId === o.id);
   const isQuote = o.commercialStatus === 'Orçamento' || o.commercialStatus === 'Aguardando aprovação';
 
   const changeCommercial = (s: CommercialStatus) => {
     if (s === 'Cancelado') return setConfirm('cancel');
     if (s === 'Reembolsado') return setConfirm('refund');
-    api.setCommercialStatus(o.id, s, statusNote.trim() || undefined);
+    if (!attempt(() => api.setCommercialStatus(o.id, s, statusNote.trim() || undefined), (m) => toast.error('Não foi possível', m))) return;
     setStatusNote('');
     toast.success('Status comercial atualizado', s === 'Pago' ? 'Conta a receber baixada automaticamente.' : s);
   };
@@ -90,6 +96,16 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
               <div><p className="text-xs text-ink-muted">Canal</p><ChannelBadge channel={o.channel} /></div>
               {o.conversationId && <div><p className="text-xs text-ink-muted">Conversa</p><Link to={`/admin/whatsapp?c=${o.conversationId}`} className="flex items-center gap-1 font-semibold text-emerald-600"><MessageCircle className="h-3.5 w-3.5" /> Abrir chat</Link></div>}
             </div>
+          </Card>
+
+          <Card className="p-4">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-sm font-bold">Ordens de produção</p>
+              {!isQuote && OP_PERM.create(user.role) && !['Cancelado', 'Reembolsado'].includes(o.commercialStatus) && <Button size="sm" variant="secondary" icon={Factory} onClick={() => setOpModal(true)}>Gerar OP</Button>}
+            </div>
+            {ops.length || allOps.length ? (
+              <ul className="space-y-1">{allOps.map((x) => <li key={x.id}><Link to={`/admin/ops/${x.id}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50"><span className="font-mono font-semibold text-royal-700">{x.number}</span><span className="text-xs">{x.status} · prazo {fmtDate(x.dueDate)}</span></Link></li>)}</ul>
+            ) : <p className="text-sm text-ink-soft">Nenhuma OP gerada para este pedido.</p>}
           </Card>
 
           <Card className="p-4">
@@ -154,6 +170,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
         </div>
       </Drawer>
 
+      <OpCreateModal open={opModal} onClose={() => setOpModal(false)} orderId={o.id} onCreated={(id) => navigate(`/admin/ops/${id}`)} />
       <Modal
         open={!!disc}
         onClose={() => setDisc(null)}
@@ -174,9 +191,16 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
         open={confirm === 'cancel'}
         onClose={() => setConfirm(null)}
         title={`Cancelar pedido #${o.number}?`}
-        message={<>O pedido será marcado como <b>Cancelado</b>, as contas a receber pendentes serão canceladas e a venda será <b>estornada</b> na contabilidade. Esta ação fica registrada no histórico.</>}
+        message={<>O pedido será marcado como <b>Cancelado</b>, as contas a receber pendentes serão canceladas e a venda será <b>estornada</b> na contabilidade. Esta ação fica registrada no histórico.
+          {ops.length > 0 && (
+            <span className="mt-3 block rounded-xl bg-amber-50 p-3 text-amber-800">
+              Há OP vinculada: {ops.map((x) => `${x.number} (${x.status})`).join(', ')}. {ops.some((x) => isReleased(x)) ? 'A produção já começou: exige autorização do Administrador e os custos incorridos serão registrados.' : 'A OP será cancelada junto, com o motivo.'}
+              <textarea aria-label="Motivo do cancelamento" value={statusNote} onChange={(e) => setStatusNote(e.target.value)} placeholder="Motivo do cancelamento (obrigatório)" className="mt-2 block w-full rounded-lg border border-amber-200 bg-white p-2 text-sm text-ink" />
+            </span>
+          )}
+        </>}
         confirmLabel="Cancelar pedido"
-        onConfirm={() => { api.setCommercialStatus(o.id, 'Cancelado', statusNote.trim() || undefined); setStatusNote(''); toast.success('Pedido cancelado', 'Conta a receber cancelada.'); }}
+        onConfirm={() => { if (attempt(() => api.setCommercialStatus(o.id, 'Cancelado', statusNote.trim() || undefined), (m) => toast.error('Cancelamento não concluído', m))) { setStatusNote(''); toast.success('Pedido cancelado', ops.length ? 'OPs vinculadas canceladas com histórico.' : 'Conta a receber cancelada.'); } }}
       />
       <ConfirmDialog
         open={confirm === 'refund'}
@@ -184,7 +208,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
         title={`Reembolsar pedido #${o.number}?`}
         message={<>Será gerada uma <b>saída de {money(o.total)}</b> no caixa vinculada a este pedido, e o recebimento ficará como Reembolsado.</>}
         confirmLabel="Confirmar reembolso"
-        onConfirm={() => { api.setCommercialStatus(o.id, 'Reembolsado'); toast.success('Reembolso registrado', 'Saída lançada no fluxo de caixa.'); }}
+        onConfirm={() => { if (attempt(() => api.setCommercialStatus(o.id, 'Reembolsado'), (m) => toast.error('Erro', m))) toast.success('Reembolso registrado', 'Saída lançada no fluxo de caixa.'); }}
       />
     </>
   );

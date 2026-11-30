@@ -42,6 +42,10 @@ import Employees from './pages/admin/hr/Employees';
 import Payroll from './pages/admin/hr/Payroll';
 import Payslips from './pages/admin/hr/Payslips';
 import HrReports from './pages/admin/hr/HrReports';
+import OpList from './pages/admin/op/OpList';
+import OpDetail from './pages/admin/op/OpDetail';
+import Stock from './pages/admin/op/Stock';
+import AdminLogin from './pages/admin/AdminLogin';
 
 export default function App() {
   return (
@@ -60,6 +64,7 @@ export default function App() {
         <Route path="meus-pedidos/:id" element={<MyOrderDetail />} />
         <Route path="*" element={<NotFound />} />
       </Route>
+      <Route path="admin/entrar" element={<AdminLogin />} />
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="pedidos" element={<Orders />} />
@@ -90,6 +95,9 @@ export default function App() {
         <Route path="folha" element={<Payroll />} />
         <Route path="holerites" element={<Payslips />} />
         <Route path="relatorios-rh" element={<HrReports />} />
+        <Route path="ops" element={<OpList />} />
+        <Route path="ops/:id" element={<OpDetail />} />
+        <Route path="estoque" element={<Stock />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Route>
     </Routes>

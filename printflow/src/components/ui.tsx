@@ -113,15 +113,17 @@ const widthOf = (c?: string) => (c && /(^|\s)w-/.test(c) ? '' : 'w-full');
 const inputBase =
   'rounded-xl border border-slate-200 bg-white px-3 text-sm text-ink placeholder:text-ink-muted transition focus:border-royal-500 focus:outline-none focus:ring-4 focus:ring-royal-500/10 disabled:bg-slate-50';
 
-export function Field({ label, error, hint, children, required, className }: { label: string; error?: string; hint?: string; children: ReactNode; required?: boolean; className?: string }) {
+/** `group`: para conjuntos de botões/controles (evita que o <label> vire o nome acessível do primeiro botão). */
+export function Field({ label, error, hint, children, required, className, group }: { label: string; error?: string; hint?: string; children: ReactNode; required?: boolean; className?: string; group?: boolean }) {
+  const Tag = group ? 'div' : 'label';
   return (
-    <label className={cls('block', className)}>
+    <Tag className={cls('block', className)} {...(group ? { role: 'group', 'aria-label': label } : {})}>
       <span className="mb-1.5 block text-xs font-semibold text-ink-soft">
         {label} {required && <span className="text-magenta-500">*</span>}
       </span>
       {children}
       {error ? <span className="mt-1 block text-xs font-medium text-rose-600">{error}</span> : hint ? <span className="mt-1 block text-xs text-ink-muted">{hint}</span> : null}
-    </label>
+    </Tag>
   );
 }
 

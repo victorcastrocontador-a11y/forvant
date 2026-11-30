@@ -8,6 +8,7 @@ import { ChannelBadge, StatusBadge } from '../../components/StatusBadge';
 import { OrderDrawer } from '../../components/admin/OrderDrawer';
 import { cashSeries, financeSummary, isSale, salesSeries } from '../../lib/finance';
 import { moneyTick, tooltipStyle } from '../../lib/chart';
+import { isLate } from '../../lib/production';
 import { cls, fmtDate, money, relativeTime, today } from '../../lib/format';
 
 
@@ -54,6 +55,20 @@ export default function Dashboard() {
         <StatCard label="Saldo atual" value={money(fin.balance)} icon={Wallet} color="royal" hint="Caixa realizado" />
         <StatCard label="Saldo projetado" value={money(fin.projected)} icon={PiggyBank} color="grape" hint="Saldo + receber − pagar" />
       </div>
+
+      {db.productionOrders.some((o) => !o.simulated) && (() => {
+        const ops = db.productionOrders.filter((o) => !o.simulated && !['Concluída', 'Cancelada'].includes(o.status));
+        const late = ops.filter(isLate);
+        return (
+          <Link to="/admin/ops" className="mt-4 flex flex-wrap items-center gap-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-soft hover:border-royal-200">
+            <Factory className="h-5 w-5 text-royal-600" />
+            <span className="text-sm"><b>{ops.length}</b> OPs offset ativas</span>
+            <span className={cls('text-sm', late.length ? 'font-bold text-rose-600' : 'text-ink-soft')}>{late.length} atrasada(s)</span>
+            <span className="text-sm text-ink-soft">{ops.filter((o) => o.status === 'Bloqueada').length} bloqueada(s)</span>
+            <span className="ml-auto text-xs font-semibold text-royal-600">Ordens de produção →</span>
+          </Link>
+        );
+      })()}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <Card>

@@ -156,7 +156,7 @@ export default function PriceRules() {
             <Field label="Válido até"><Input type="date" value={coupon.c.validTo ?? ''} onChange={(e) => setCoupon({ ...coupon, c: { ...coupon.c, validTo: e.target.value || undefined } })} /></Field>
             <Field label="Limite de usos" hint="Vazio = ilimitado"><Input type="number" value={coupon.c.usageLimit ?? ''} onChange={(e) => setCoupon({ ...coupon, c: { ...coupon.c, usageLimit: e.target.value ? Number(e.target.value) : undefined } })} /></Field>
             <Field label="Uso por cliente"><Select value={coupon.c.customerId ?? ''} onChange={(e) => setCoupon({ ...coupon, c: { ...coupon.c, customerId: e.target.value || undefined } })}><option value="">Geral (qualquer cliente)</option>{db.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
-            <Field label="Restringir a categorias" className="sm:col-span-2" hint="Nenhuma marcada = vale para todo o catálogo">
+            <Field group label="Restringir a categorias" className="sm:col-span-2" hint="Nenhuma marcada = vale para todo o catálogo">
               <div className="flex flex-wrap gap-2">
                 {db.categories.map((cat) => {
                   const on = coupon.c.categoryIds?.includes(cat.id);

@@ -1,0 +1,460 @@
+{
+  "executedAt": "2026-11-30T17:00:05.336Z",
+  "baseUrl": "http://localhost:4173",
+  "results": [
+    {
+      "id": "OP-001",
+      "title": "Criação de OP a partir de pedido aprovado",
+      "role": "atendimento",
+      "at": "2026-11-30T16:57:57.676Z",
+      "result": "Aprovado",
+      "observed": "OP-2026-0003 criada em \"Rascunho\" a partir do PV-000587 (Cartagel, 10.000 un, prazo 10/12/2026, Triplex 320, 3x3, montagem 12, tiragem 834, 6 chapas). Histórico: \"OP criada a partir do pedido PV-000587\" por Mariana Lopes (Atendimento). O pedido mostra a OP.",
+      "evidence": [
+        "OP-001-gerar-op.jpg",
+        "OP-001-pedido-vinculado.jpg"
+      ]
+    },
+    {
+      "id": "OP-002",
+      "title": "Número único e sequência da OP",
+      "role": "atendimento",
+      "at": "2026-11-30T16:58:01.201Z",
+      "result": "Aprovado",
+      "observed": "Sequência OP-2026-0003, OP-2026-0004, OP-2026-0005 sem repetição. Número manual OP-2026-0003 recusado: \"O número OP-2026-0003 já está em uso. Deixe em branco para numeração automática.\". A busca encontra cada OP pelo número.",
+      "evidence": [
+        "OP-002.jpg"
+      ]
+    },
+    {
+      "id": "OP-003",
+      "title": "Validação dos campos obrigatórios",
+      "role": "atendimento",
+      "at": "2026-11-30T16:58:07.358Z",
+      "result": "Aprovado",
+      "observed": "Bloqueado com mensagem específica para: Quantidade, Prazo, Material, Formato, Cores, Tiragem, Arte, Acabamento, Setor, Pedido. Os demais campos permaneceram preenchidos. Acabamento só é exigido quando o produto tem acabamento configurado (a OP-2026-0004, de folheto, foi criada sem acabamento). Cliente, produto e gramatura vêm do pedido e do material: ficam vazios apenas sem pedido ou material, situações cobertas por \"Pedido\" e \"Material\".",
+      "evidence": [
+        "OP-003-validacao.jpg"
+      ]
+    },
+    {
+      "id": "OP-004",
+      "title": "Geração de OP com arte pendente",
+      "role": "admin",
+      "at": "2026-11-30T16:58:14.573Z",
+      "result": "Aprovado",
+      "observed": "Sem arte a OP ficou em \"Aguardando arte\" com a justificativa registrada. A liberação comum foi bloqueada (\"Transição bloqueada Transição inválida: \"Aguardando arte\" → \"Liberada para produção\". Etap…\"). O Administrador liberou por exceção com motivo, e isso ficou no histórico e na auditoria.",
+      "evidence": [
+        "OP-004.jpg"
+      ]
+    },
+    {
+      "id": "OP-005",
+      "title": "Arte aprovada e versionamento",
+      "role": "producao",
+      "at": "2026-11-30T16:58:18.210Z",
+      "result": "Aprovado",
+      "observed": "A revisão G foi aprovada por Diego Ramos (Produção). A H foi anexada, a OP voltou para \"Arte recebida\" com H pendente, e a G continua no histórico. Depois a H foi aprovada (OP em \"Arte aprovada\").",
+      "evidence": [
+        "OP-005-revisoes.jpg"
+      ]
+    },
+    {
+      "id": "OP-006",
+      "title": "Edição dos dados técnicos",
+      "role": "admin",
+      "at": "2026-11-30T16:58:22.902Z",
+      "result": "Aprovado",
+      "observed": "O histórico registrou valor anterior e novo, com usuário: status: Arte recebida → Arte aprovada; grammage: 320 → 300; colorsFront: 3 → 4; sheets: 834 → 900; materialName: Triplex 320 g/m² → Triplex 300 g/m²; grammage: 320 → 300; plates: 6 → 7; spoilageSheets: 86 → 97. As chapas foram recalculadas e houve alertas de custo, prazo e material. Em seguida os valores do roteiro foram restaurados (tiragem 834).",
+      "evidence": [
+        "OP-006.jpg"
+      ]
+    },
+    {
+      "id": "OP-010",
+      "title": "Seleção de máquina e setor",
+      "role": "admin",
+      "at": "2026-11-30T16:58:24.995Z",
+      "result": "Aprovado",
+      "observed": "Liberação sem setor recusada (\"Transição bloqueada Setor responsável é obrigatório. Informe a faca/molde do cor…\"). Com o setor informado, liberou. A máquina é exigida no início da impressão (regra configurada), verificada em OP-013.",
+      "evidence": [
+        "OP-010.jpg"
+      ]
+    },
+    {
+      "id": "OP-007",
+      "title": "Bloqueio de alterações após liberação",
+      "role": "producao",
+      "at": "2026-11-30T16:58:27.995Z",
+      "result": "Aprovado",
+      "observed": "Com a OP liberada, a Produção não edita produto, cliente, material, formato, cores nem tiragem (campos desabilitados; produto e cliente não são editáveis). O Administrador sem motivo foi recusado (\"Alteração não permitida Alteração controlada exige motivo.\"). Com motivo, a alteração foi aplicada e a OP voltou para \"Arte aprovada\" (revalidação). Ela foi liberada de novo depois (status atual: Liberada para produção).",
+      "evidence": [
+        "OP-007.jpg"
+      ]
+    },
+    {
+      "id": "OP-008",
+      "title": "Validação de formato, cores e tiragem",
+      "role": "atendimento",
+      "at": "2026-11-30T16:58:31.628Z",
+      "result": "Aprovado",
+      "observed": "Valores rejeitados com explicação: fora dos limites da Roland 200 (mín | Cores da frente devem estar entre 1 e 4 para este produto | Tiragem deve ser um número inteiro de folhas maior que zero | Quantidade deve ser um número inteiro maior que zero | Quantidade deve ser um número inteiro maior que zero. A mesma validação roda antes da liberação (prerequisite \"Liberada para produção\").",
+      "evidence": [
+        "OP-008.jpg"
+      ]
+    },
+    {
+      "id": "OP-009",
+      "title": "Cálculo de folhas e chapas",
+      "role": "atendimento",
+      "at": "2026-11-30T16:58:35.763Z",
+      "result": "Aprovado",
+      "observed": "Montagem 12: 834 folhas + 86 de acerto (3% + 10 fl/chapa) = 920, 6 chapas. Montagem 10: tiragem recalculada para 1.000. O painel informa que é estimativa e que a confirmação vem do apontamento. 4 recálculo(s) registrados no histórico da OP-2026-0003 (OP-006).",
+      "evidence": [
+        "OP-009.jpg"
+      ]
+    },
+    {
+      "id": "OP-019",
+      "title": "Geração do PDF da OP",
+      "role": "producao",
+      "at": "2026-11-30T16:58:37.526Z",
+      "result": "Aprovado",
+      "observed": "Documento v1 com os 17 campos exigidos, sem campos cortados. O PDF foi gerado pela impressão do navegador (A4).",
+      "evidence": [
+        "OP-019-documento.jpg",
+        "OP-2026-0003-v1.pdf"
+      ]
+    },
+    {
+      "id": "OP-020",
+      "title": "QR Code ou código da OP",
+      "role": "—",
+      "at": "2026-11-30T16:58:40.604Z",
+      "result": "Aprovado",
+      "observed": "O QR Code codifica /admin/ops/op2dn4fbhlcq. Lendo sem sessão, o sistema redireciona para o login e não mostra dados da OP. Após o login (Produção), a OP abre com o status atualizado (Pré-impressão).",
+      "evidence": [
+        "OP-020-sem-login.jpg",
+        "OP-020-apos-login.jpg"
+      ]
+    },
+    {
+      "id": "OP-013",
+      "title": "Apontamento de início de impressão",
+      "role": "producao",
+      "at": "2026-11-30T16:58:43.521Z",
+      "result": "Aprovado",
+      "observed": "Sem máquina, recusado (\"Apontamento não salvo Informe a máquina.\"). Com Roland 200, operador Diego Ramos, data/hora e 834 folhas planejadas, a OP foi para \"Em impressão\". A máquina ficou no histórico (OP-010).",
+      "evidence": [
+        "OP-013.jpg"
+      ]
+    },
+    {
+      "id": "OP-015",
+      "title": "Registro de perda e refugo",
+      "role": "producao",
+      "at": "2026-11-30T16:58:47.205Z",
+      "result": "Aprovado",
+      "observed": "Primeiro salvamento bloqueado (\"Informe o motivo da perda.\"). Com o motivo \"Acerto de máquina\", a perda de 50 foi registrada (50). Ela entra no custo realizado (OP-025).",
+      "evidence": [
+        "OP-015.jpg"
+      ]
+    },
+    {
+      "id": "OP-014",
+      "title": "Apontamento de produção concluída",
+      "role": "producao",
+      "at": "2026-11-30T16:58:49.942Z",
+      "result": "Aprovado",
+      "observed": "Produzido 820 folhas e perda 50 (registrada à parte, com motivo). O consumo de 870 folhas = produzido + perda, dentro do limite de planejado + acerto (834 + 128). Produção menor que o planejado fica sinalizada no histórico.",
+      "evidence": []
+    },
+    {
+      "id": "OP-028",
+      "title": "Auditoria de alterações (estorno de apontamento)",
+      "role": "producao",
+      "at": "2026-11-30T16:58:50.079Z",
+      "result": "Aprovado",
+      "observed": "O histórico traz campo, valor anterior, valor novo, usuário e data/hora. Exemplos: quantity 1000→1200; dueDate 2026-12-03→2026-12-15; sheets 25→30; machineId —→Heidelberg GTO 52; arte Pendente→Reprovada. A arte A foi reprovada com motivo e a B aprovada. O apontamento de impressão da OP-2026-0003 foi estornado com motivo (870 folhas devolvidas ao estoque) e refeito. A auditoria geral tem 33 registros do módulo OP.",
+      "evidence": [
+        "OP-028.jpg"
+      ]
+    },
+    {
+      "id": "OP-021",
+      "title": "Reimpressão da OP",
+      "role": "producao",
+      "at": "2026-11-30T16:58:58.740Z",
+      "result": "Aprovado",
+      "observed": "Observação técnica alterada pela Produção e documento v2 gerado com motivo (sem motivo foi recusado). A v1 foi preservada e aparece como \"SUBSTITUÍDA\"; a v2 é a \"VIGENTE\". Diferença destacada: Observações. Data e usuário de cada versão registrados.",
+      "evidence": [
+        "OP-021-v2.jpg",
+        "OP-021-v1-substituida.jpg"
+      ]
+    },
+    {
+      "id": "OP-034",
+      "title": "Retrabalho ou reimpressão",
+      "role": "producao",
+      "at": "2026-11-30T16:59:02.436Z",
+      "result": "Aprovado",
+      "observed": "Ocorrência de retrabalho vinculada à OP-2026-0003, com motivo, nova tiragem de 30 folhas (baixa no estoque referenciando a OP) e 1 chapa refeita (custo de R$ 38,00). O apontamento anterior continua no histórico.",
+      "evidence": [
+        "OP-034.jpg"
+      ]
+    },
+    {
+      "id": "OP-016",
+      "title": "Acabamento",
+      "role": "producao",
+      "at": "2026-11-30T16:59:04.184Z",
+      "result": "Aprovado",
+      "observed": "Corte e vinco no roteiro. A faca é exigida (recusado sem ela: \"Informe a faca/molde do corte e vinco.\"). Enviadas 820 folhas (9.840 un), responsável Larissa Teles, faca FACA-0587-12. A OP não avançou para conferência antes da conclusão (\"Transição bloqueada Conclua a etapa de acabamento antes da conferência\"). Concluído com 9.800 un e perda de 40.",
+      "evidence": [
+        "OP-016.jpg"
+      ]
+    },
+    {
+      "id": "OP-017",
+      "title": "Conferência final",
+      "role": "producao",
+      "at": "2026-11-30T16:59:09.452Z",
+      "result": "Aprovado",
+      "observed": "Conferência por Diego Ramos (Produção) com 9.800 aprovadas e 40 refugadas. A falta de 200 un frente ao pedido ficou destacada e exigiu motivo. A OP aguarda a aprovação da divergência (OP-031) antes de ficar pronta.",
+      "evidence": [
+        "OP-017.jpg"
+      ]
+    },
+    {
+      "id": "OP-031",
+      "title": "Quantidade final menor que a solicitada",
+      "role": "admin",
+      "at": "2026-11-30T16:59:11.936Z",
+      "result": "Aprovado",
+      "observed": "Divergência sinalizada, com motivo exigido e aprovação pelo Administrador (Helena Prado (Administrador)). Só então a OP ficou \"Pronta\". O pedido não foi concluído sem aprovação.",
+      "evidence": [
+        "OP-031.jpg"
+      ]
+    },
+    {
+      "id": "OP-018",
+      "title": "Conclusão e destino",
+      "role": "producao",
+      "at": "2026-11-30T16:59:13.668Z",
+      "result": "Aprovado",
+      "observed": "OP concluída com entrega no \"CD Cartagel — Diadema/SP\". O pedido PV-000587 foi para \"Enviado\", e o cliente vê esse status na área \"Meus pedidos\". A conclusão ficou no histórico.",
+      "evidence": [
+        "OP-018-cliente.jpg"
+      ]
+    },
+    {
+      "id": "OP-011",
+      "title": "Transição normal de status",
+      "role": "—",
+      "at": "2026-11-30T16:59:16.369Z",
+      "result": "Aprovado",
+      "observed": "A OP-2026-0003 percorreu as 13 etapas (Rascunho → … → Concluída), cada uma no histórico com usuário, data/hora e, quando houve, observação. Também houve os retornos esperados de revalidação e estorno.",
+      "evidence": []
+    },
+    {
+      "id": "OP-012",
+      "title": "Tentativa de transição inválida",
+      "role": "admin",
+      "at": "2026-11-30T16:59:16.512Z",
+      "result": "Aprovado",
+      "observed": "Da etapa \"Arte aprovada\": \"Concluída\", \"Pronta\" (expedição sem conferência) e \"Impressão\" foram bloqueadas, com as etapas pendentes listadas. A exceção sem justificativa foi recusada (\"Exceção exige justificativa (mín. 10 caracteres).\").",
+      "evidence": [
+        "OP-012.jpg"
+      ]
+    },
+    {
+      "id": "OP-022",
+      "title": "Vínculo bidirecional com pedido",
+      "role": "admin",
+      "at": "2026-11-30T16:59:21.307Z",
+      "result": "Aprovado",
+      "observed": "O pedido mostra a OP-2026-0003 e o avanço da produção (Enviado). A OP mostra os itens e o valor do pedido (R$ 3.780,00) junto com a especificação técnica (834 folhas, 6 chapas).",
+      "evidence": [
+        "OP-022.jpg"
+      ]
+    },
+    {
+      "id": "OP-023",
+      "title": "Pedido cancelado com OP em rascunho",
+      "role": "admin",
+      "at": "2026-11-30T16:59:22.977Z",
+      "result": "Aprovado",
+      "observed": "Sem motivo, recusado (\"O pedido tem OP vinculada (OP-2026-0005). Informe o motivo do cancelamento.\"). Com motivo, o pedido foi cancelado e a OP-2026-0005 passou a \"Cancelada\" com o motivo. Histórico, revisões de arte e registros foram mantidos.",
+      "evidence": [
+        "OP-023.jpg"
+      ]
+    },
+    {
+      "id": "OP-024",
+      "title": "Pedido cancelado com OP em produção",
+      "role": "producao",
+      "at": "2026-11-30T16:59:25.165Z",
+      "result": "Aprovado",
+      "observed": "O alerta de produção iniciada apareceu (\"A produção já começou: exige autorização do Administrador e os custos incorridos serão registrados\"). O Atendimento foi recusado (\"Produção já iniciada (OP-2026-0004: Impressão). O cancelamento exige autorização do Administrador.\"). O Administrador cancelou com motivo, e foi registrado o custo incorrido de R$ 304,00 (chapas). A OP não foi cancelada sem aviso.",
+      "evidence": [
+        "OP-024.jpg"
+      ]
+    },
+    {
+      "id": "OP-025",
+      "title": "Custo da produção",
+      "role": "financeiro",
+      "at": "2026-11-30T16:59:31.871Z",
+      "result": "Aprovado",
+      "observed": "A aba Custos mostra planejado R$ 1.572,93 e realizado R$ 1.400,90: material consumido (inclui a perda e o retrabalho), chapas, máquina e acabamento, mais a margem gerencial sobre o valor vendido. O valor vendido continua R$ 3.780,00, e o Financeiro consulta sem editar a especificação.",
+      "evidence": [
+        "OP-025.jpg"
+      ]
+    },
+    {
+      "id": "OP-026",
+      "title": "Atualização do estoque",
+      "role": "financeiro",
+      "at": "2026-11-30T16:59:33.721Z",
+      "result": "Aprovado",
+      "observed": "4 movimentações referenciando a OP-2026-0003 (consumo 870, estorno +870, consumo 870, perda de retrabalho 30). Estoque de Triplex 320: 600 folhas. Valor físico conciliado com a conta 1.1.3.01. O alerta de estoque insuficiente antes da liberação está em OP-033.",
+      "evidence": [
+        "OP-026.jpg"
+      ]
+    },
+    {
+      "id": "OP-027",
+      "title": "Permissão por perfil",
+      "role": "—",
+      "at": "2026-11-30T16:59:34.882Z",
+      "result": "Aprovado",
+      "observed": "Atendimento: cria OP sim, vê custos não · Produção: vê custos não, vê valor do pedido não · Financeiro: vê custos sim, edita parâmetros não · Contábil: consulta lançamentos sim · Administrador: acesso completo.",
+      "evidence": []
+    },
+    {
+      "id": "OP-029",
+      "title": "Sessão e acesso direto",
+      "role": "—",
+      "at": "2026-11-30T16:59:39.828Z",
+      "result": "Aprovado",
+      "observed": "Sem login: redireciona para a tela de entrada sem expor dados (OP-020). Perfil Recursos Humanos: \"Acesso restrito\". Produção: acessa conforme o perfil.",
+      "evidence": [
+        "OP-029-sem-permissao.jpg"
+      ]
+    },
+    {
+      "id": "OP-030",
+      "title": "Prazo vencido",
+      "role": "admin",
+      "at": "2026-11-30T16:59:41.470Z",
+      "result": "Aprovado",
+      "observed": "A OP-2026-0002, com prazo vencido, aparece como \"ATRASADA\" na OP e na lista, e o dashboard conta 1 atrasada. A justificativa ficou no histórico. Alterar o prazo após a liberação exigiu Administrador e motivo.",
+      "evidence": [
+        "OP-030-dashboard.jpg"
+      ]
+    },
+    {
+      "id": "OP-032",
+      "title": "Quantidade final maior que a solicitada",
+      "role": "producao",
+      "at": "2026-11-30T16:59:45.077Z",
+      "result": "Aprovado",
+      "observed": "Conferência com 5.040 un aprovadas para um pedido de 5.000: excedente de 40 sinalizado, classificação exigida (\"Excedente de 40 un: classifique como sobra, estoque ou produção adicional.\") e registrada como \"Estoque\". A quantidade do pedido continua 5.000. Feito no celular.",
+      "evidence": [
+        "OP-040-apontamento-celular.jpg"
+      ]
+    },
+    {
+      "id": "OP-033",
+      "title": "Falta de material",
+      "role": "admin",
+      "at": "2026-11-30T16:59:50.286Z",
+      "result": "Aprovado",
+      "observed": "Liberação recusada: \"Estoque insuficiente de Triplex 300 g/m²: 400 folhas disponíveis, 2615 necessárias (tiragem + acerto).\". A OP foi bloqueada com motivo, que aparece em destaque para a Produção e no painel da lista. O prazo continua 02/12/2026 . Alterar o prazo após a liberação exige o Administrador.",
+      "evidence": [
+        "OP-033.jpg"
+      ]
+    },
+    {
+      "id": "OP-035",
+      "title": "Falha durante o salvamento",
+      "role": "—",
+      "at": "2026-11-30T16:59:59.016Z",
+      "result": "Aprovado",
+      "observed": "Com a falha simulada (window.__printflowFailNext), o sistema informou \"Falha simulada durante o salvamento: a operação não foi gravada. Tente novamente.\" e nada foi gravado (5 OPs antes e depois). A nova tentativa criou exatamente 1 OP (OP-2026-0006), sem lançamento duplicado. Cada operação grava tudo ou nada.",
+      "evidence": []
+    },
+    {
+      "id": "OP-036",
+      "title": "Centro de custo da produção",
+      "role": "contador",
+      "at": "2026-11-30T16:59:59.016Z",
+      "result": "Aprovado",
+      "observed": "A OP-2026-0003 usa o centro de custo \"Produção\". Os 4 lançamentos de material (consumo, estorno, perda) trazem esse centro, e o filtro por centro de custo no diário os encontra.",
+      "evidence": [
+        "OP-036.jpg"
+      ]
+    },
+    {
+      "id": "OP-037",
+      "title": "Integração com folha importada",
+      "role": "admin",
+      "at": "2026-11-30T17:00:00.158Z",
+      "result": "Aprovado",
+      "observed": "A OP mostra o custo de pessoal dos centros Produção e Acabamento da última folha contabilizada, com a origem (lote e escritório). As 5 importações de folha ficaram inalteradas.",
+      "evidence": []
+    },
+    {
+      "id": "OP-038",
+      "title": "Vínculo com DRE",
+      "role": "contador",
+      "at": "2026-11-30T17:00:01.503Z",
+      "result": "Aprovado",
+      "observed": "A receita do pedido continua em 4.1.01 (R$ 3.780,00, lançamento nº 205, sem alteração). Os custos de material da OP estão em 5.1.01 (Materiais consumidos), parte dos custos da DRE. A margem gerencial por pedido está na aba Custos da OP, e a do período, na DRE.",
+      "evidence": [
+        "OP-038-dre.jpg"
+      ]
+    },
+    {
+      "id": "OP-039",
+      "title": "Lista com volume de OPs",
+      "role": "admin",
+      "at": "2026-11-30T17:00:02.433Z",
+      "result": "Aprovado",
+      "observed": "Com mais 200 OPs simuladas, a lista mostra 15 por página (\"1–15 de 206\"). A busca por número trouxe 1 resultado. Os filtros por máquina, status e prazo combinados funcionaram (\"1–15 de 17\"), e a exportação gerou CSV. Depois a massa foi removida.",
+      "evidence": [
+        "OP-039.jpg",
+        "OP-039-exportacao.csv"
+      ]
+    },
+    {
+      "id": "OP-040",
+      "title": "Acesso em celular",
+      "role": "—",
+      "at": "2026-11-30T17:00:05.211Z",
+      "result": "Aprovado",
+      "observed": "Em 390 px: consulta da OP, abas, observações e registro de apontamento e conferência funcionaram (OP-032), sem rolagem horizontal (scrollWidth 390).",
+      "evidence": [
+        "OP-040-apontamento-celular.jpg"
+      ]
+    },
+    {
+      "id": "OP-041",
+      "title": "Prevenção de clique duplicado",
+      "role": "—",
+      "at": "2026-11-30T17:00:05.211Z",
+      "result": "Aprovado",
+      "observed": "Clique duplo em \"Gerar OP\": 1 OP criada. Clique duplo em \"Salvar apontamento\": 1 apontamento e 1 baixa de estoque. Os botões mostram estado de processamento, e cada envio carrega uma chave de idempotência verificada no servidor simulado.",
+      "evidence": []
+    },
+    {
+      "id": "REG-12",
+      "title": "Teste de regressão completo (seção 12)",
+      "role": "—",
+      "at": "2026-11-30T17:00:05.211Z",
+      "result": "Aprovado",
+      "observed": "Os 13 passos (criar pedido → gerar OP → arte → liberar → impressão → perda → acabamento → conferência → concluir → PDF → pedido → custos → auditoria) passaram na OP-2026-0003. Sem OP duplicada e com 220 lançamentos, nenhum desequilibrado.",
+      "evidence": []
+    }
+  ],
+  "pageErrors": []
+}

@@ -36,7 +36,7 @@ export default function Orders() {
       .filter((o) => !prod || o.productionStatus === prod)
       .filter((o) => !channel || o.channel === channel)
       .filter((o) => !from || new Date(o.createdAt).getTime() >= from)
-      .filter((o) => !term || String(o.number).includes(term) || o.customerName.toLowerCase().includes(term) || (digits.length >= 3 && onlyDigits(o.customerPhone).includes(digits)))
+      .filter((o) => !term || String(o.number).includes(term) || `pv-${String(o.number).padStart(6, '0')}`.includes(term) || o.customerName.toLowerCase().includes(term) || (digits.length >= 3 && onlyDigits(o.customerPhone).includes(digits)))
       .sort((a, b) => (sort.key === 'date' ? a.createdAt.localeCompare(b.createdAt) : a.total - b.total) * sort.dir);
   }, [base, q, status, prod, channel, period, sort]);
 

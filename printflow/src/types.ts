@@ -92,8 +92,26 @@ export interface QuantityTier {
  */
 export type QuantityMode = 'tiers' | 'area' | 'booklet' | 'free';
 
+/** Especificação técnica offset (regra de produção do produto). */
+export interface OffsetSpec {
+  materialId: string;
+  sheetW: number; // formato da folha de impressão (cm)
+  sheetH: number;
+  openW: number; // formato do produto (cm)
+  openH: number;
+  impositions: number; // montagem (peças por folha)
+  colorsFront: number;
+  colorsBack: number;
+  maxColorsPerSide: number;
+  finishing: string[];
+  machineId: string;
+  spoilagePct: number; // acerto/perda estimada (%)
+  setupSheetsPerPlate: number;
+}
+
 export interface Product {
   id: string;
+  offset?: OffsetSpec;
   /** Identificador público usado na URL. */
   slug: string;
   /** Nome do gabarito para download (simulado). */
@@ -424,7 +442,7 @@ export interface JournalLine {
 }
 
 export type EntryStatus = 'rascunho' | 'contabilizado' | 'estornado';
-export type EntryOriginType = 'order' | 'receivable' | 'payable' | 'cash' | 'asset' | 'depreciation' | 'manual' | 'opening' | 'closing' | 'reversal' | 'refund' | 'discount' | 'payroll';
+export type EntryOriginType = 'order' | 'receivable' | 'payable' | 'cash' | 'asset' | 'depreciation' | 'manual' | 'opening' | 'closing' | 'reversal' | 'refund' | 'discount' | 'payroll' | 'production' | 'stock';
 
 export interface JournalEntry {
   id: string;
@@ -651,6 +669,176 @@ export interface PayrollConfig {
   offices: string[];
 }
 
+/* ---------------- Ordem de produção offset ---------------- */
+
+export type OpStatus =
+  | 'Rascunho'
+  | 'Aguardando planejamento'
+  | 'Aguardando arte'
+  | 'Arte recebida'
+  | 'Arte aprovada'
+  | 'Liberada para produção'
+  | 'Pré-impressão'
+  | 'Chapas'
+  | 'Impressão'
+  | 'Acabamento'
+  | 'Conferência'
+  | 'Pronta'
+  | 'Concluída'
+  | 'Bloqueada'
+  | 'Cancelada';
+
+export interface Machine {
+  id: string;
+  name: string;
+  sector: string;
+  maxW: number;
+  maxH: number;
+  minW: number;
+  minH: number;
+  maxColors: number;
+  sheetsPerHour: number;
+  hourCost: number;
+  active: boolean;
+}
+
+export interface Material {
+  id: string;
+  name: string;
+  grammage: number;
+  sheetW: number;
+  sheetH: number;
+  costPerSheet: number;
+  stock: number;
+  minStock: number;
+}
+
+export interface StockMove {
+  id: string;
+  at: string;
+  materialId: string;
+  qty: number; // positivo = entrada, negativo = saída
+  type: 'Entrada' | 'Consumo' | 'Perda' | 'Estorno' | 'Ajuste';
+  opId?: string;
+  opNumber?: string;
+  unitCost: number;
+  user: string;
+  note: string;
+}
+
+export interface OpArtRevision {
+  rev: string;
+  fileName: string;
+  uploadedAt: string;
+  uploadedBy: string;
+  status: 'Pendente' | 'Aprovada' | 'Reprovada';
+  decidedAt?: string;
+  decidedBy?: string;
+  note?: string;
+}
+
+export type OpStage = 'Impressão' | 'Acabamento' | 'Conferência';
+
+export interface OpPointing {
+  id: string;
+  stage: OpStage;
+  createdAt: string;
+  user: string;
+  operator: string;
+  machineId?: string;
+  startedAt: string;
+  finishedAt?: string;
+  plannedQty: number;
+  producedQty?: number;
+  lossQty?: number;
+  lossReason?: string;
+  tool?: string; // faca / molde
+  sentQty?: number;
+  approvedQty?: number;
+  rejectedQty?: number;
+  note?: string;
+  status: 'Em andamento' | 'Concluído' | 'Estornado';
+  reversal?: { at: string; by: string; reason: string };
+}
+
+export interface OpHistory {
+  at: string;
+  by: string;
+  text: string;
+  field?: string;
+  from?: string;
+  to?: string;
+  reason?: string;
+}
+
+export interface OpDocVersion {
+  version: number;
+  at: string;
+  by: string;
+  reason: string;
+  snapshot: Record<string, string>;
+}
+
+export interface OpOccurrence {
+  id: string;
+  type: 'Retrabalho' | 'Reimpressão' | 'Falta de material' | 'Atraso';
+  at: string;
+  by: string;
+  reason: string;
+  extraSheets: number;
+  extraCost: number;
+}
+
+export interface ProductionOrder {
+  id: string;
+  number: string;
+  orderId: string;
+  orderNumber: number;
+  itemId: string;
+  customerId: string;
+  customerName: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  dueDate: string;
+  materialId: string;
+  materialName: string;
+  grammage: number;
+  sheetW: number;
+  sheetH: number;
+  openW: number;
+  openH: number;
+  colorsFront: number;
+  colorsBack: number;
+  impositions: number;
+  sheets: number; // tiragem (folhas líquidas)
+  spoilageSheets: number;
+  plates: number;
+  finishing: string[];
+  dieTool?: string;
+  machineId?: string;
+  sector: string;
+  costCenter: string;
+  notes: string;
+  techNotes: string;
+  status: OpStatus;
+  statusBeforeBlock?: OpStatus;
+  blockedReason?: string;
+  art: { revisions: OpArtRevision[]; pendingJustification?: string; exception?: { at: string; by: string; reason: string } };
+  pointings: OpPointing[];
+  history: OpHistory[];
+  docVersions: OpDocVersion[];
+  occurrences: OpOccurrence[];
+  delivery?: { type: 'retirada' | 'entrega'; destination: string };
+  divergence?: { kind: 'falta' | 'excedente'; qty: number; reason: string; classification?: 'Sobra' | 'Estoque' | 'Produção adicional'; approvedBy?: string; approvedAt?: string };
+  lateJustification?: string;
+  cancellation?: { at: string; by: string; reason: string; incurredCost: number };
+  createdAt: string;
+  createdBy: string;
+  origin: string;
+  simulated?: boolean;
+}
+
 export interface DbState {
   version: number;
   categories: Category[];
@@ -682,4 +870,12 @@ export interface DbState {
   payrollConfig: PayrollConfig;
   sessionCustomerId: string | null;
   adminUserId: string;
+  adminLoggedIn: boolean;
+  machines: Machine[];
+  materials: Material[];
+  stockMoves: StockMove[];
+  productionOrders: ProductionOrder[];
+  opConfig: { platePrice: number; dieCutPerThousand: number; requireMachineAt: 'liberacao' | 'impressao'; lossTolerancePct: number };
+  /** Idempotência: ids de requisições já processadas (evita clique duplicado). */
+  processedRequests: string[];
 }

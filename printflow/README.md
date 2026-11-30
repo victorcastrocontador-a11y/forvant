@@ -122,6 +122,7 @@ printflow/
 | `/login` · `/minha-conta` | `/admin/producao` · `/admin/financeiro` · `/admin/contas-a-pagar` |
 | `/meus-pedidos` · `/meus-pedidos/:id` | `/admin/contas-a-receber` · `/admin/fluxo-de-caixa` · `/admin/relatorios` · `/admin/usuarios` · `/admin/configuracoes` · `/admin/auditoria` |
 | | **RH:** `/admin/colaboradores` · `/admin/folha` · `/admin/holerites` · `/admin/relatorios-rh` |
+| | **Produção offset:** `/admin/ops` · `/admin/ops/:id` · `/admin/estoque` · login `/admin/entrar` |
 | | **Contabilidade:** `/admin/lancamentos` · `/admin/razao` · `/admin/balancete` · `/admin/balanco` · `/admin/dre` · `/admin/patrimonio` · `/admin/fechamento` · `/admin/plano-de-contas` |
 
 ---
@@ -208,6 +209,36 @@ O sistema **não calcula a folha**: recebe o resumo do escritório contábil, co
 - **Permissões:** RH cadastra e importa; Contabilidade valida o mapa de contas, aprova e contabiliza; Financeiro consulta valores; Produção e Atendimento não acessam salários, holerites nem dados pessoais.
 
 > XLSX e lotes .zip de holerites exigem leitura no servidor (não incluída na demo: use CSV e PDFs). Fórmula de conferência e mapa de contas devem ser homologados com o escritório e o contador.
+
+---
+
+## Ordem de Produção (OP) offset
+
+Código em `src/lib/production.ts`, `src/pages/admin/op/`, `src/components/admin/OpCreateModal.tsx` e `OpDocument.tsx`.
+
+- **Geração a partir do pedido** (botão *Gerar OP* no pedido) com validação de campos obrigatórios, cálculo automático de tiragem (`ceil(quantidade / montagem)`), chapas (cores frente + verso), acerto/perda e custo planejado (material, chapas, faca, acabamento).
+- **Fluxo:** Rascunho → Aguardando arte → Arte recebida → Arte aprovada → Liberada → Pré-impressão → Impressão → Acabamento → Conferência → Pronta → Expedida → Entregue → Concluída, mais *Bloqueada* e *Cancelada*. Cada avanço checa pré-requisitos (arte aprovada, máquina definida na impressão, apontamentos, conferência); exceção só com motivo e perfil autorizado.
+- **Arte:** revisões versionadas, aprovação/reprovação com motivo, justificativa quando a OP é criada sem arte.
+- **Apontamentos** de impressão (folhas), acabamento e conferência (unidades), com estorno; divergência acima da tolerância exige aprovação.
+- **Estoque:** baixa de material e chapas com lançamento contábil (D 5.1.01 / C 1.1.3.01); entrada de material (D 1.1.3.01 / C fornecedores).
+- **Documento da OP** imprimível/PDF com QR Code que abre a OP no backoffice (exige login), versões numeradas e a versão vigente destacada.
+- **Campos críticos travados** após a liberação; alteração controlada só pelo administrador, com motivo, voltando a OP para *Arte aprovada*.
+- **Sincronização** do status da OP com o status de produção do pedido; cancelamento de pedido com OP exige motivo e registra o custo já incorrido.
+- **Robustez:** cliques repetidos são ignorados (idempotência por requisição); `window.__printflowFailNext = true` no console simula falha na próxima gravação, que é descartada sem estado parcial.
+- **Backup:** exportação e restauração do banco local em *Configurações*.
+- **Login do backoffice (simulado):** `/admin/entrar`, senha `demo`.
+
+### Roteiro de testes OP offset
+
+O roteiro (41 casos + acessibilidade) roda automatizado com Playwright:
+
+```bash
+npm run build && npx vite preview --port 4173 &
+node tests/op-offset.e2e.cjs docs/testes-op-offset/evidencias
+node tests/op-report.cjs docs/testes-op-offset
+```
+
+Resultado e evidências (capturas, PDF da OP, CSV, `resultados.json`) em `docs/testes-op-offset/RESULTADO.md`.
 
 ---
 

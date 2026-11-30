@@ -586,6 +586,8 @@ export const ORIGIN_LABEL: Record<EntryOriginType, string> = {
   depreciation: 'Depreciação',
   manual: 'Manual',
   payroll: 'Folha importada',
+  production: 'Produção (OP)',
+  stock: 'Estoque',
   opening: 'Abertura',
   closing: 'Encerramento',
   reversal: 'Estorno',

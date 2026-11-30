@@ -20,8 +20,10 @@ import type {
   FinanceStatus,
   ItemConfig,
   JournalLine,
+  OpStatus,
   Order,
   OrderItem,
+  ProductionOrder,
   Payable,
   PaymentMethod,
   Product,
@@ -36,6 +38,7 @@ import { addBusinessDays, addDays, isoDate, money, parseDate, today, uid } from 
 import { calculatePrice, checkCoupon, couponDiscount } from '../lib/pricing';
 import { accumulatedOf, closingChecks, closingSimulation, findEntry, monthChecks, post, reverse, round2, runDepreciation } from '../lib/accounting';
 import { buildRows, fileHash, headerSignature, parseCsv } from '../lib/payroll';
+import { actualCost, addHistory, artApproved as opArtApproved, buildOp, calcOffset, CRITICAL, currentRevision, effectiveIdx, FIELD_LABEL, idx, isReleased, moveStock, nextOpNumber, OP_FLOW, opSnapshot, pointing, prerequisite, pv, syncOrder, validateOp, type NewOpInput } from '../lib/production';
 import { payrollPayables, postPayroll, postDiscount, postPayableAccrual, postPayablePayment, postReceipt, postReceivableAccrual, postRefund, postSale, reversePayableAccrual, reverseSale } from '../lib/postings';
 
 /**
@@ -77,10 +80,10 @@ const ACCOUNTING_REPORTS = ['lancamentos', 'razao', 'balancete', 'balanco', 'dre
 /** Menus visíveis por perfil. Em produção, as permissões também são validadas no backend (RBAC). */
 export const ROLE_ACCESS: Record<Role, string[] | 'all'> = {
   admin: 'all',
-  atendimento: ['dashboard', 'pedidos', 'orcamentos', 'whatsapp', 'clientes', 'produtos', 'artes', 'producao'],
-  producao: ['dashboard', 'pedidos', 'artes', 'producao'],
-  financeiro: ['dashboard', 'pedidos', 'clientes', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', ...ACCOUNTING_REPORTS, 'folha', 'relatorios-rh'],
-  contador: ['dashboard', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', 'plano-de-contas', 'fechamento', 'auditoria', ...ACCOUNTING_REPORTS, 'folha', 'relatorios-rh'],
+  atendimento: ['dashboard', 'pedidos', 'orcamentos', 'whatsapp', 'clientes', 'produtos', 'artes', 'producao', 'ops'],
+  producao: ['dashboard', 'pedidos', 'artes', 'producao', 'ops', 'estoque'],
+  financeiro: ['dashboard', 'pedidos', 'clientes', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', ...ACCOUNTING_REPORTS, 'folha', 'relatorios-rh', 'ops', 'estoque'],
+  contador: ['dashboard', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', 'plano-de-contas', 'fechamento', 'auditoria', ...ACCOUNTING_REPORTS, 'folha', 'relatorios-rh', 'ops'],
   rh: ['dashboard', 'colaboradores', 'folha', 'holerites', 'relatorios-rh'],
 };
 
@@ -96,6 +99,17 @@ export const canSeePersonal = (role: Role) => role === 'admin' || role === 'rh';
 export const canSeePayslips = (role: Role) => role === 'admin' || role === 'rh';
 export const canImportPayroll = (role: Role) => role === 'admin' || role === 'rh' || role === 'contador';
 export const canApprovePayroll = (role: Role) => role === 'admin' || role === 'contador';
+/** OP offset (roteiro OP-027). */
+export const OP_PERM = {
+  create: (r: Role) => ['admin', 'atendimento', 'producao'].includes(r),
+  planning: (r: Role) => ['admin', 'atendimento', 'producao'].includes(r),
+  artUpload: (r: Role) => ['admin', 'atendimento', 'producao'].includes(r),
+  artDecide: (r: Role) => ['admin', 'producao'].includes(r),
+  stages: (r: Role) => ['admin', 'producao'].includes(r),
+  exception: (r: Role) => r === 'admin',
+  costs: (r: Role) => ['admin', 'financeiro', 'contador'].includes(r),
+  stock: (r: Role) => ['admin', 'financeiro'].includes(r),
+};
 /** Produção não vê valores financeiros sensíveis. */
 export const canSeeMoney = (role: Role) => role !== 'producao';
 
@@ -270,6 +284,19 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
       maybeRelease(d, o);
     }
     if (status === 'Cancelado') {
+      const ops = d.productionOrders.filter((x) => x.orderId === o.id && x.status !== 'Cancelada' && x.status !== 'Concluída');
+      if (ops.length) {
+        if (!note || note.trim().length < 5) throw new Error(`O pedido tem OP vinculada (${ops.map((x) => x.number).join(', ')}). Informe o motivo do cancelamento.`);
+        const inProd = ops.filter((x) => isReleased(x));
+        if (inProd.length && me().role !== 'admin') throw new Error(`Produção já iniciada (${inProd.map((x) => `${x.number}: ${x.status}`).join(', ')}). O cancelamento exige autorização do Administrador.`);
+        ops.forEach((x) => {
+          const incurred = actualCost(d, x).total;
+          x.cancellation = { at: nowIso(), by: actor(), reason: note, incurredCost: incurred };
+          addHistory(x, { by: actor(), text: `OP cancelada pelo cancelamento do pedido ${pv(o.number)}${isReleased(x) ? ` — produção iniciada, custos incorridos ${money(incurred)}` : ''}`, field: 'status', from: x.status, to: 'Cancelada', reason: note });
+          x.status = 'Cancelada';
+          audit(d, 'OP', 'OP cancelada', `${x.number} — ${note}${isReleased(x) ? ` — custo incorrido ${money(incurred)}` : ''}`);
+        });
+      }
       const anyPaid = recs.some((r) => r.status === 'Pago');
       recs.forEach((r) => {
         if (r.status === 'Pendente' || r.status === 'Atrasado') r.status = 'Cancelado';
@@ -1154,6 +1181,455 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
         audit(d, 'RH', 'Holerite visualizado', `${emp?.code} ${emp?.name} — ${h?.competence}`);
       }),
 
+    // ---------- Sessão do backoffice (simulada) ----------
+    // TODO(autenticação real): login com senha (hash), sessão httpOnly e expiração.
+    adminLogin: (userId: string, password: string) =>
+      commit((d) => {
+        const u = d.users.find((x) => x.id === userId && x.active);
+        if (!u || password !== 'demo') throw new Error('Usuário ou senha inválidos.');
+        d.adminUserId = u.id;
+        d.adminLoggedIn = true;
+        u.lastAccess = nowIso();
+        audit(d, 'Sistema', 'Login', `${u.name} (${ROLE_LABEL[u.role]})`, `${u.name} (${ROLE_LABEL[u.role]})`);
+      }),
+    adminLogout: () =>
+      commit((d) => {
+        audit(d, 'Sistema', 'Logout', actor());
+        d.adminLoggedIn = false;
+      }),
+
+    // ---------- Ordem de produção offset ----------
+    createOp: (input: NewOpInput, requestId: string): ProductionOrder => {
+      let created: ProductionOrder | null = null;
+      commit((d) => {
+        if (d.processedRequests.includes(requestId)) {
+          created = d.productionOrders.find((x) => x.history[0]?.reason === requestId) ?? null;
+          return;
+        }
+        if (!OP_PERM.create(me().role)) throw new Error('Seu perfil não pode gerar OP.');
+        const o = d.orders.find((x) => x.id === input.orderId);
+        if (!o) throw new Error('Pedido é obrigatório.');
+        if (['Orçamento', 'Aguardando aprovação', 'Cancelado', 'Reembolsado'].includes(o.commercialStatus)) throw new Error(`O pedido ${pv(o.number)} não está aprovado (${o.commercialStatus}).`);
+        if (input.number?.trim()) {
+          if (!/^OP-\d{4}-\d{4}$/.test(input.number.trim())) throw new Error('Número da OP no formato OP-AAAA-NNNN.');
+          if (d.productionOrders.some((x) => x.number === input.number!.trim())) throw new Error(`O número ${input.number} já está em uso. Deixe em branco para numeração automática.`);
+        }
+        const active = d.productionOrders.find((x) => x.orderId === o.id && x.itemId === input.itemId && x.status !== 'Cancelada');
+        if (active) throw new Error(`Já existe a ${active.number} para este item do pedido.`);
+        const origin = o.history.some((h) => h.text === 'Orçamento criado') ? 'Orçamento aprovado' : 'Pedido';
+        const op = buildOp(d, input, actor(), origin);
+        const errs = validateOp(d, op);
+        if (errs.length) throw new Error(`Campos pendentes: ${[...new Set(errs.map((e) => FIELD_LABEL[e.field] ?? e.field))].join(', ')}.`);
+        op.history[0].reason = requestId;
+        d.productionOrders.unshift(op);
+        d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
+        o.history.push({ at: nowIso(), by: actor(), text: `OP ${op.number} gerada` });
+        audit(d, 'OP', 'OP criada', `${op.number} — ${pv(o.number)} — ${op.productName} — ${op.quantity} un`);
+        created = op;
+      });
+      return created as unknown as ProductionOrder;
+    },
+    /** Edição: planejamento livre antes da liberação; depois, só alteração controlada (Administrador + motivo). */
+    updateOp: (opId: string, patch: Partial<ProductionOrder>, reason?: string): string[] => {
+      const warnings: string[] = [];
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) throw new Error('OP não encontrada.');
+        if (op.status === 'Cancelada' || op.status === 'Concluída') throw new Error(`OP ${op.status.toLowerCase()} não pode ser alterada.`);
+        const role = me().role;
+        const keys = (Object.keys(patch) as (keyof ProductionOrder)[]).filter((k) => JSON.stringify(op[k]) !== JSON.stringify(patch[k]));
+        if (!keys.length) return;
+        const critical = keys.filter((k) => CRITICAL.includes(k));
+        const released = isReleased(op);
+        const productionFields: (keyof ProductionOrder)[] = ['machineId', 'techNotes', 'dieTool'];
+        if (!OP_PERM.planning(role)) throw new Error('Seu perfil só consulta a OP.');
+        if (role === 'atendimento' && released) throw new Error('Atendimento não altera OP liberada.');
+        if (released && critical.length) {
+          if (role !== 'admin') throw new Error(`Campos críticos bloqueados após a liberação (${critical.map((k) => FIELD_LABEL[k] ?? k).join(', ')}). Solicite alteração controlada ao Administrador.`);
+          if (!reason || reason.trim().length < 5) throw new Error('Alteração controlada exige motivo.');
+          if (effectiveIdx(op) >= idx('Impressão')) throw new Error('Impressão já iniciada: abra uma ocorrência de retrabalho em vez de alterar a especificação.');
+        }
+        if (released && keys.includes('dueDate') && (role !== 'admin' || !reason?.trim())) throw new Error('Alterar o prazo após a liberação exige autorização do Administrador e motivo.');
+        if (role === 'producao' && released && keys.some((k) => !productionFields.includes(k))) throw new Error('Produção altera apenas máquina, faca/molde e observações técnicas após a liberação.');
+        const before = { ...op };
+        Object.assign(op, patch);
+        if (patch.materialId) {
+          const m = d.materials.find((x) => x.id === patch.materialId);
+          op.materialName = m?.name ?? '';
+          op.grammage = m?.grammage ?? 0;
+        }
+        // Recalcula quando a regra se aplica (tiragem só recalcula se não foi informada manualmente)
+        const spec = d.products.find((p) => p.id === op.productId)?.offset;
+        if ((keys.includes('quantity') || keys.includes('impositions')) && !keys.includes('sheets')) op.sheets = calcOffset({ quantity: op.quantity, impositions: op.impositions, colorsFront: op.colorsFront, colorsBack: op.colorsBack, spoilagePct: 0, setupSheetsPerPlate: 0 }).sheets;
+        op.plates = op.colorsFront + op.colorsBack;
+        op.spoilageSheets = op.sheets ? Math.ceil((op.sheets * (spec?.spoilagePct ?? 3)) / 100) + op.plates * (spec?.setupSheetsPerPlate ?? 10) : 0;
+        const changed = (Object.keys(FIELD_LABEL) as string[]).concat(['materialName', 'grammage', 'plates', 'spoilageSheets']).filter((k) => k in op && JSON.stringify((before as Record<string, unknown>)[k]) !== JSON.stringify((op as unknown as Record<string, unknown>)[k]));
+        changed.forEach((k) => {
+          if (k === 'materialId') return;
+          const show = (v: unknown) => (Array.isArray(v) ? v.join(', ') : v === undefined || v === '' ? '—' : k === 'machineId' ? d.machines.find((m) => m.id === v)?.name ?? String(v) : String(v));
+          addHistory(op, { by: actor(), text: `${FIELD_LABEL[k] ?? ({ materialName: 'Material', grammage: 'Gramatura', plates: 'Chapas', spoilageSheets: 'Folhas de acerto' } as Record<string, string>)[k] ?? k} alterado${['sheets', 'plates', 'spoilageSheets'].includes(k) && !keys.includes(k as keyof ProductionOrder) ? ' (recálculo)' : ''}`, field: k, from: show((before as Record<string, unknown>)[k]), to: show((op as unknown as Record<string, unknown>)[k]), reason });
+        });
+        if (changed.some((k) => ['sheets', 'colorsFront', 'colorsBack', 'materialName', 'finishing', 'plates', 'quantity'].includes(k))) warnings.push('A alteração afeta o custo estimado (folhas, chapas ou material).');
+        if (changed.some((k) => ['sheets', 'finishing', 'quantity', 'dueDate'].includes(k))) warnings.push('A alteração pode afetar o prazo de produção.');
+        if (changed.some((k) => ['materialName', 'sheets', 'spoilageSheets'].includes(k))) {
+          const m = d.materials.find((x) => x.id === op.materialId);
+          if (m && m.stock < op.sheets + op.spoilageSheets) warnings.push(`Material: estoque de ${m.name} (${m.stock} fl) abaixo do necessário (${op.sheets + op.spoilageSheets} fl).`);
+          else warnings.push('A alteração muda o consumo de material.');
+        }
+        if (released && critical.length) {
+          addHistory(op, { by: actor(), text: 'Alteração controlada de campos críticos — OP volta para revalidação', field: 'status', from: op.status, to: 'Arte aprovada', reason });
+          op.status = 'Arte aprovada';
+          syncOrder(d, op, actor());
+          warnings.push('OP voltou para "Arte aprovada" e precisa ser liberada novamente.');
+        }
+        audit(d, 'OP', 'OP alterada', `${op.number}: ${changed.map((k) => FIELD_LABEL[k] ?? k).join(', ')}${reason ? ` — ${reason}` : ''}`);
+      });
+      return warnings;
+    },
+    changeOpStatus: (opId: string, to: OpStatus, opts: { reason?: string; exception?: boolean } = {}) =>
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) throw new Error('OP não encontrada.');
+        const role = me().role;
+        const planningSteps: OpStatus[] = ['Aguardando planejamento', 'Aguardando arte', 'Arte recebida', 'Arte aprovada'];
+        if (planningSteps.includes(to) ? !OP_PERM.planning(role) : !OP_PERM.stages(role)) throw new Error('Seu perfil não pode mover esta etapa.');
+        const fi = effectiveIdx(op);
+        const ti = idx(to);
+        if (ti <= fi && op.status !== 'Bloqueada') throw new Error('Para voltar etapas, estorne o apontamento ou use alteração controlada.');
+        const pre = prerequisite(d, op, to);
+        if (pre) {
+          if (!opts.exception) throw new Error(pre);
+          if (!OP_PERM.exception(role)) throw new Error(`${pre} Exceção apenas pelo Administrador.`);
+          if (!opts.reason || opts.reason.trim().length < 10) throw new Error('Exceção exige justificativa (mín. 10 caracteres).');
+        }
+        if (to === 'Liberada para produção' && pre && /arte/i.test(pre)) op.art.exception = { at: nowIso(), by: actor(), reason: opts.reason! };
+        addHistory(op, { by: actor(), text: `${pre ? 'EXCEÇÃO — ' : ''}Status: "${op.status}" → "${to}"`, field: 'status', from: op.status, to, reason: opts.reason || (pre ? undefined : undefined) });
+        op.status = to;
+        syncOrder(d, op, actor());
+        audit(d, 'OP', pre ? 'Transição por exceção' : 'Status da OP', `${op.number}: → ${to}${opts.reason ? ` — ${opts.reason}` : ''}`);
+      }),
+    uploadOpArt: (opId: string, fileName: string, rev: string) =>
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) return;
+        if (!OP_PERM.artUpload(me().role)) throw new Error('Sem permissão para anexar arte.');
+        if (!/\.(pdf|ai|cdr|tif|tiff)$/i.test(fileName)) throw new Error('Arquivo de arte deve ser PDF, AI, CDR ou TIFF.');
+        if (!/^[A-Z]{1,2}$/.test(rev)) throw new Error('Informe a revisão (letra, ex.: G).');
+        if (op.art.revisions.some((r) => r.rev === rev)) throw new Error(`A revisão ${rev} já existe. Use a próxima letra.`);
+        if (effectiveIdx(op) >= idx('Impressão')) throw new Error('Impressão iniciada: nova arte exige ocorrência de reimpressão.');
+        const prev = currentRevision(op);
+        op.art.revisions.push({ rev, fileName, uploadedAt: nowIso(), uploadedBy: actor(), status: 'Pendente' });
+        op.art.exception = undefined;
+        addHistory(op, { by: actor(), text: `Arte anexada: ${fileName} (revisão ${rev})${prev ? ` — substitui a revisão ${prev.rev}, que permanece no histórico` : ''}` });
+        const i = effectiveIdx(op);
+        if (op.status !== 'Bloqueada' && i >= idx('Aguardando planejamento')) {
+          const to: OpStatus = 'Arte recebida';
+          if (i !== idx(to)) addHistory(op, { by: 'Sistema', text: `Status: "${op.status}" → "${to}" (nova revisão exige aprovação)`, field: 'status', from: op.status, to });
+          op.status = to;
+          syncOrder(d, op, actor());
+        }
+        audit(d, 'OP', 'Arte anexada', `${op.number} — ${fileName} rev. ${rev}`);
+      }),
+    decideOpArt: (opId: string, approve: boolean, note: string) =>
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) return;
+        if (!OP_PERM.artDecide(me().role)) throw new Error('Aprovação de arte pela pré-impressão (Produção) ou Administrador.');
+        const r = currentRevision(op);
+        if (!r || r.status !== 'Pendente') throw new Error('Não há revisão pendente.');
+        if (!approve && note.trim().length < 5) throw new Error('Informe o motivo da reprovação.');
+        r.status = approve ? 'Aprovada' : 'Reprovada';
+        r.decidedAt = nowIso();
+        r.decidedBy = actor();
+        r.note = note;
+        addHistory(op, { by: actor(), text: `Arte revisão ${r.rev} ${approve ? 'aprovada' : 'reprovada'}`, field: 'arte', from: 'Pendente', to: r.status, reason: note || undefined });
+        if (approve && effectiveIdx(op) < idx('Arte aprovada') && op.status !== 'Bloqueada') {
+          addHistory(op, { by: 'Sistema', text: `Status: "${op.status}" → "Arte aprovada"`, field: 'status', from: op.status, to: 'Arte aprovada' });
+          op.status = 'Arte aprovada';
+        }
+        if (!approve && op.status !== 'Bloqueada') {
+          addHistory(op, { by: 'Sistema', text: `Status: "${op.status}" → "Aguardando arte"`, field: 'status', from: op.status, to: 'Aguardando arte' });
+          op.status = 'Aguardando arte';
+        }
+        syncOrder(d, op, actor());
+        audit(d, 'OP', approve ? 'Arte aprovada' : 'Arte reprovada', `${op.number} rev. ${r.rev}${note ? ` — ${note}` : ''}`);
+      }),
+    setArtJustification: (opId: string, text: string) =>
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op || text.trim().length < 5) throw new Error('Informe a justificativa da pendência da arte.');
+        op.art.pendingJustification = text;
+        addHistory(op, { by: actor(), text: 'Justificativa de arte pendente registrada', reason: text });
+      }),
+    startPrint: (opId: string, p: { machineId: string; operator: string; startedAt: string; plannedQty: number }, requestId: string) =>
+      commit((d) => {
+        if (d.processedRequests.includes(requestId)) return;
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) return;
+        if (!OP_PERM.stages(me().role)) throw new Error('Apontamentos são feitos pela Produção.');
+        if (op.status !== 'Chapas') throw new Error(`A impressão começa após "Chapas" (OP em "${op.status}").`);
+        if (!p.machineId) throw new Error('Informe a máquina.');
+        if (!p.operator.trim()) throw new Error('Informe o operador.');
+        if (!p.startedAt) throw new Error('Informe data e hora de início.');
+        if (!Number.isInteger(p.plannedQty) || p.plannedQty <= 0) throw new Error('Quantidade planejada deve ser inteira e maior que zero.');
+        if (!opArtApproved(op)) throw new Error('Não é possível iniciar a impressão sem arte aprovada.');
+        const mach = d.machines.find((m) => m.id === p.machineId);
+        if (op.machineId !== p.machineId) addHistory(op, { by: actor(), text: 'Máquina alterada', field: 'machineId', from: d.machines.find((m) => m.id === op.machineId)?.name ?? '—', to: mach?.name ?? '' });
+        op.machineId = p.machineId;
+        op.pointings.push({ id: uid('pt'), stage: 'Impressão', createdAt: nowIso(), user: actor(), operator: p.operator.trim(), machineId: p.machineId, startedAt: new Date(p.startedAt).toISOString(), plannedQty: p.plannedQty, status: 'Em andamento' });
+        addHistory(op, { by: actor(), text: `Início da impressão — ${mach?.name} — operador ${p.operator} — ${p.plannedQty} folhas planejadas`, field: 'status', from: op.status, to: 'Impressão' });
+        op.status = 'Impressão';
+        d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
+        syncOrder(d, op, actor());
+        audit(d, 'OP', 'Apontamento', `${op.number}: início da impressão (${mach?.name}, ${p.operator})`);
+      }),
+    finishPrint: (opId: string, p: { producedQty: number; lossQty: number; lossReason: string; finishedAt: string }, requestId: string) =>
+      commit((d) => {
+        if (d.processedRequests.includes(requestId)) return;
+        const op = d.productionOrders.find((x) => x.id === opId);
+        const pt = op && pointing(op, 'Impressão');
+        if (!op || !pt || pt.status !== 'Em andamento') throw new Error('Não há impressão em andamento.');
+        if (!OP_PERM.stages(me().role)) throw new Error('Apontamentos são feitos pela Produção.');
+        if (!Number.isInteger(p.producedQty) || p.producedQty < 0) throw new Error('Quantidade produzida deve ser inteira e não negativa.');
+        if (!Number.isInteger(p.lossQty) || p.lossQty < 0) throw new Error('Perda deve ser inteira e não negativa.');
+        if (p.lossQty > 0 && p.lossReason.trim().length < 3) throw new Error('Informe o motivo da perda.');
+        const tol = Math.ceil((pt.plannedQty * d.opConfig.lossTolerancePct) / 100) + op.spoilageSheets;
+        if (p.producedQty + p.lossQty > pt.plannedQty + tol) throw new Error(`Produzido + perda (${p.producedQty + p.lossQty}) excede o planejado + acerto (${pt.plannedQty + tol} folhas). Revise o apontamento.`);
+        moveStock(d, { materialId: op.materialId, qty: -(p.producedQty + p.lossQty), type: 'Consumo', op, user: actor(), note: `Impressão: ${p.producedQty} produzidas + ${p.lossQty} perda${p.lossQty ? ` (${p.lossReason})` : ''}` });
+        Object.assign(pt, { producedQty: p.producedQty, lossQty: p.lossQty, lossReason: p.lossReason || undefined, finishedAt: new Date(p.finishedAt || nowIso()).toISOString(), status: 'Concluído' });
+        const short = p.producedQty < pt.plannedQty;
+        addHistory(op, { by: actor(), text: `Impressão finalizada: ${p.producedQty} folhas produzidas, ${p.lossQty} de perda${p.lossQty ? ` (${p.lossReason})` : ''}${short ? ` — ATENÇÃO: ${pt.plannedQty - p.producedQty} abaixo do planejado` : ''}` });
+        d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
+        audit(d, 'OP', 'Apontamento', `${op.number}: impressão ${p.producedQty} + perda ${p.lossQty}`);
+      }),
+    startFinishing: (opId: string, p: { operator: string; tool: string; sentQty: number }, requestId: string) =>
+      commit((d) => {
+        if (d.processedRequests.includes(requestId)) return;
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) return;
+        if (!OP_PERM.stages(me().role)) throw new Error('Apontamentos são feitos pela Produção.');
+        const pre = op.status === 'Acabamento' ? null : prerequisite(d, op, 'Acabamento');
+        if (pre) throw new Error(pre);
+        if (pointing(op, 'Acabamento')) throw new Error('Acabamento já iniciado.');
+        if (op.finishing.some((f) => /vinco|especial/i.test(f)) && !p.tool.trim()) throw new Error('Informe a faca/molde do corte e vinco.');
+        const printed = pointing(op, 'Impressão')?.producedQty ?? 0;
+        if (!Number.isInteger(p.sentQty) || p.sentQty <= 0 || p.sentQty > printed) throw new Error(`Quantidade enviada deve estar entre 1 e ${printed} folhas impressas.`);
+        if (!p.operator.trim()) throw new Error('Informe o responsável pela etapa.');
+        if (op.status !== 'Acabamento') {
+          addHistory(op, { by: actor(), text: `Status: "${op.status}" → "Acabamento"`, field: 'status', from: op.status, to: 'Acabamento' });
+          op.status = 'Acabamento';
+        }
+        op.dieTool = p.tool || op.dieTool;
+        op.pointings.push({ id: uid('pt'), stage: 'Acabamento', createdAt: nowIso(), user: actor(), operator: p.operator.trim(), startedAt: nowIso(), plannedQty: p.sentQty * op.impositions, sentQty: p.sentQty, tool: p.tool || undefined, status: 'Em andamento' });
+        addHistory(op, { by: actor(), text: `Enviado ao acabamento (${op.finishing.join(', ')}): ${p.sentQty} folhas — faca ${p.tool || '—'} — responsável ${p.operator}` });
+        d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
+        syncOrder(d, op, actor());
+        audit(d, 'OP', 'Apontamento', `${op.number}: acabamento iniciado (${p.sentQty} folhas)`);
+      }),
+    finishFinishing: (opId: string, p: { producedQty: number; lossQty: number; lossReason: string }, requestId: string) =>
+      commit((d) => {
+        if (d.processedRequests.includes(requestId)) return;
+        const op = d.productionOrders.find((x) => x.id === opId);
+        const pt = op && pointing(op, 'Acabamento');
+        if (!op || !pt || pt.status !== 'Em andamento') throw new Error('Não há acabamento em andamento.');
+        if (!OP_PERM.stages(me().role)) throw new Error('Apontamentos são feitos pela Produção.');
+        if (!Number.isInteger(p.producedQty) || p.producedQty < 0 || !Number.isInteger(p.lossQty) || p.lossQty < 0) throw new Error('Quantidades devem ser inteiras e não negativas.');
+        if (p.lossQty > 0 && p.lossReason.trim().length < 3) throw new Error('Informe o motivo da perda no acabamento.');
+        if (p.producedQty + p.lossQty > pt.plannedQty) throw new Error(`Produzido + perda (${p.producedQty + p.lossQty} un) excede o enviado (${pt.plannedQty} un).`);
+        Object.assign(pt, { producedQty: p.producedQty, lossQty: p.lossQty, lossReason: p.lossReason || undefined, finishedAt: nowIso(), status: 'Concluído' });
+        addHistory(op, { by: actor(), text: `Acabamento concluído: ${p.producedQty} un, perda ${p.lossQty}${p.lossQty ? ` (${p.lossReason})` : ''}` });
+        d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
+        audit(d, 'OP', 'Apontamento', `${op.number}: acabamento ${p.producedQty} un`);
+      }),
+    conferOp: (opId: string, p: { approvedQty: number; rejectedQty: number; note: string; reason?: string; classification?: 'Sobra' | 'Estoque' | 'Produção adicional' }, requestId: string) =>
+      commit((d) => {
+        if (d.processedRequests.includes(requestId)) return;
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) return;
+        if (!OP_PERM.stages(me().role)) throw new Error('Conferência pela Produção.');
+        if (op.status !== 'Conferência') {
+          const pre = prerequisite(d, op, 'Conferência');
+          if (pre) throw new Error(pre);
+          addHistory(op, { by: actor(), text: `Status: "${op.status}" → "Conferência"`, field: 'status', from: op.status, to: 'Conferência' });
+          op.status = 'Conferência';
+        }
+        if (!Number.isInteger(p.approvedQty) || p.approvedQty < 0 || !Number.isInteger(p.rejectedQty) || p.rejectedQty < 0) throw new Error('Quantidades devem ser inteiras e não negativas.');
+        let divergence: ProductionOrder['divergence'];
+        if (p.approvedQty < op.quantity) {
+          if (!p.reason || p.reason.trim().length < 5) throw new Error(`Quantidade aprovada (${p.approvedQty}) menor que a do pedido (${op.quantity}): informe o motivo.`);
+          divergence = { kind: 'falta', qty: op.quantity - p.approvedQty, reason: p.reason, approvedBy: me().role === 'admin' ? actor() : undefined, approvedAt: me().role === 'admin' ? nowIso() : undefined };
+        } else if (p.approvedQty > op.quantity) {
+          if (!p.classification) throw new Error(`Excedente de ${p.approvedQty - op.quantity} un: classifique como sobra, estoque ou produção adicional.`);
+          divergence = { kind: 'excedente', qty: p.approvedQty - op.quantity, reason: p.reason ?? '', classification: p.classification, approvedBy: actor(), approvedAt: nowIso() };
+        }
+        op.pointings.push({ id: uid('pt'), stage: 'Conferência', createdAt: nowIso(), user: actor(), operator: me().name, startedAt: nowIso(), finishedAt: nowIso(), plannedQty: op.quantity, approvedQty: p.approvedQty, rejectedQty: p.rejectedQty, note: p.note, status: 'Concluído' });
+        op.divergence = divergence;
+        addHistory(op, { by: actor(), text: `Conferência: ${p.approvedQty} aprovadas, ${p.rejectedQty} refugadas (pedido: ${op.quantity})${divergence ? ` — ${divergence.kind === 'falta' ? `FALTA de ${divergence.qty}` : `EXCEDENTE de ${divergence.qty} (${divergence.classification})`}` : ''}`, reason: p.reason || p.note || undefined });
+        if (!divergence || divergence.approvedBy) {
+          addHistory(op, { by: actor(), text: 'Status: "Conferência" → "Pronta"', field: 'status', from: 'Conferência', to: 'Pronta' });
+          op.status = 'Pronta';
+        }
+        d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
+        syncOrder(d, op, actor());
+        audit(d, 'OP', 'Conferência', `${op.number}: ${p.approvedQty}/${op.quantity}${divergence ? ` — ${divergence.kind}` : ''}`);
+      }),
+    approveDivergence: (opId: string) =>
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op?.divergence || op.divergence.approvedBy) return;
+        if (me().role !== 'admin') throw new Error('Divergência de quantidade aprovada pelo Administrador.');
+        op.divergence.approvedBy = actor();
+        op.divergence.approvedAt = nowIso();
+        addHistory(op, { by: actor(), text: `Divergência aprovada (falta de ${op.divergence.qty} un)`, field: 'status', from: op.status, to: 'Pronta', reason: op.divergence.reason });
+        op.status = 'Pronta';
+        syncOrder(d, op, actor());
+        audit(d, 'OP', 'Divergência aprovada', `${op.number}: falta de ${op.divergence.qty}`);
+      }),
+    concludeOp: (opId: string, p: { type: 'retirada' | 'entrega'; destination: string }, requestId: string) =>
+      commit((d) => {
+        if (d.processedRequests.includes(requestId)) return;
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) return;
+        if (!OP_PERM.stages(me().role)) throw new Error('Conclusão pela Produção.');
+        if (op.status !== 'Pronta') throw new Error(prerequisite(d, op, 'Pronta') ?? 'A OP precisa estar "Pronta" (conferida).');
+        if (p.destination.trim().length < 3) throw new Error('Informe o destino (endereço ou local de retirada).');
+        op.delivery = { type: p.type, destination: p.destination.trim() };
+        addHistory(op, { by: actor(), text: `OP concluída — ${p.type === 'retirada' ? 'retirada' : 'entrega'}: ${p.destination}`, field: 'status', from: op.status, to: 'Concluída' });
+        op.status = 'Concluída';
+        d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
+        syncOrder(d, op, actor());
+        log(d, `OP ${op.number} concluída`, 'order');
+        audit(d, 'OP', 'OP concluída', `${op.number} — ${p.type}: ${p.destination}`);
+      }),
+    reverseOpPointing: (opId: string, pointingId: string, reason: string) =>
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        const pt = op?.pointings.find((x) => x.id === pointingId);
+        if (!op || !pt || pt.status === 'Estornado') return;
+        if (!['admin', 'producao'].includes(me().role)) throw new Error('Sem permissão.');
+        if (reason.trim().length < 5) throw new Error('Informe o motivo do estorno.');
+        const later = op.pointings.some((x) => x.status !== 'Estornado' && OP_FLOW.indexOf(x.stage) > OP_FLOW.indexOf(pt.stage));
+        if (later) throw new Error('Estorne primeiro os apontamentos das etapas seguintes.');
+        if (op.status === 'Concluída' || op.status === 'Cancelada') throw new Error(`OP ${op.status.toLowerCase()}.`);
+        if (pt.stage === 'Impressão' && pt.status === 'Concluído') {
+          moveStock(d, { materialId: op.materialId, qty: (pt.producedQty ?? 0) + (pt.lossQty ?? 0), type: 'Estorno', op, user: actor(), note: `Estorno do apontamento de impressão: ${reason}` });
+        }
+        pt.status = 'Estornado';
+        pt.reversal = { at: nowIso(), by: actor(), reason };
+        const back: OpStatus = pt.stage === 'Impressão' ? 'Chapas' : pt.stage === 'Acabamento' ? (pointing(op, 'Impressão') ? 'Impressão' : 'Chapas') : (op.finishing.length ? 'Acabamento' : 'Impressão');
+        if (pt.stage === 'Conferência') op.divergence = undefined;
+        addHistory(op, { by: actor(), text: `Apontamento de ${pt.stage.toLowerCase()} estornado`, field: 'status', from: op.status, to: back, reason });
+        op.status = back;
+        syncOrder(d, op, actor());
+        audit(d, 'OP', 'Estorno de apontamento', `${op.number}: ${pt.stage} — ${reason}`);
+      }),
+    blockOp: (opId: string, reason: string) =>
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op || op.status === 'Bloqueada' || op.status === 'Cancelada' || op.status === 'Concluída') return;
+        if (!['admin', 'producao'].includes(me().role)) throw new Error('Sem permissão para bloquear.');
+        if (reason.trim().length < 5) throw new Error('Informe o motivo do bloqueio.');
+        op.statusBeforeBlock = op.status;
+        op.blockedReason = reason;
+        addHistory(op, { by: actor(), text: 'OP bloqueada', field: 'status', from: op.status, to: 'Bloqueada', reason });
+        op.status = 'Bloqueada';
+        log(d, `OP ${op.number} bloqueada: ${reason}`, 'order');
+        audit(d, 'OP', 'OP bloqueada', `${op.number} — ${reason}`);
+      }),
+    unblockOp: (opId: string, reason: string) =>
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op || op.status !== 'Bloqueada') return;
+        if (!['admin', 'producao'].includes(me().role)) throw new Error('Sem permissão.');
+        if (reason.trim().length < 5) throw new Error('Informe como o bloqueio foi resolvido.');
+        const to = op.statusBeforeBlock ?? 'Aguardando planejamento';
+        addHistory(op, { by: actor(), text: 'OP desbloqueada', field: 'status', from: 'Bloqueada', to, reason });
+        op.status = to;
+        op.blockedReason = undefined;
+        op.statusBeforeBlock = undefined;
+        audit(d, 'OP', 'OP desbloqueada', `${op.number} — ${reason}`);
+      }),
+    justifyLate: (opId: string, reason: string) =>
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op || reason.trim().length < 5) throw new Error('Informe a justificativa do atraso.');
+        op.lateJustification = reason;
+        addHistory(op, { by: actor(), text: 'Justificativa de atraso registrada', reason });
+        audit(d, 'OP', 'Atraso justificado', `${op.number} — ${reason}`);
+      }),
+    addOpOccurrence: (opId: string, p: { type: 'Retrabalho' | 'Reimpressão' | 'Falta de material' | 'Atraso'; reason: string; extraSheets: number; newPlates: number }, requestId: string) =>
+      commit((d) => {
+        if (d.processedRequests.includes(requestId)) return;
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) return;
+        if (!['admin', 'producao'].includes(me().role)) throw new Error('Ocorrências pela Produção ou Administrador.');
+        if (p.reason.trim().length < 5) throw new Error('Informe o motivo da ocorrência.');
+        if (!Number.isInteger(p.extraSheets) || p.extraSheets < 0) throw new Error('Folhas extras devem ser um inteiro não negativo.');
+        if (p.extraSheets) moveStock(d, { materialId: op.materialId, qty: -p.extraSheets, type: 'Perda', op, user: actor(), note: `${p.type}: ${p.reason}` });
+        const extraCost = round2(p.newPlates * d.opConfig.platePrice);
+        op.occurrences.push({ id: uid('oc'), type: p.type, at: nowIso(), by: actor(), reason: p.reason, extraSheets: p.extraSheets, extraCost });
+        addHistory(op, { by: actor(), text: `Ocorrência: ${p.type} — nova tiragem ${p.extraSheets} folhas${p.newPlates ? `, ${p.newPlates} chapas refeitas` : ''}`, reason: p.reason });
+        d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
+        audit(d, 'OP', 'Ocorrência', `${op.number}: ${p.type} — ${p.extraSheets} folhas — ${p.reason}`);
+      }),
+    generateOpDoc: (opId: string, reason: string) => {
+      let version = 0;
+      commit((d) => {
+        const op = d.productionOrders.find((x) => x.id === opId);
+        if (!op) return;
+        if (op.docVersions.length && reason.trim().length < 5) throw new Error('Informe o motivo da reimpressão.');
+        version = op.docVersions.length + 1;
+        op.docVersions.push({ version, at: nowIso(), by: actor(), reason: reason || 'Emissão', snapshot: opSnapshot(d, op) });
+        addHistory(op, { by: actor(), text: `Documento da OP gerado — versão ${version}${version > 1 ? ' (reimpressão)' : ''}`, reason: reason || undefined });
+        audit(d, 'OP', version > 1 ? 'Reimpressão da OP' : 'Emissão da OP', `${op.number} v${version}${reason ? ` — ${reason}` : ''}`);
+      });
+      return version;
+    },
+    stockEntry: (materialId: string, qty: number, unitCost: number, supplier: string, note: string) =>
+      commit((d) => {
+        if (!OP_PERM.stock(me().role)) throw new Error('Entradas de estoque pelo Financeiro (compras) ou Administrador.');
+        if (!Number.isInteger(qty) || qty <= 0) throw new Error('Quantidade deve ser inteira e maior que zero.');
+        if (!(unitCost > 0)) throw new Error('Informe o custo unitário.');
+        const mat = d.materials.find((m) => m.id === materialId)!;
+        moveStock(d, { materialId, qty, type: 'Entrada', user: actor(), note: `${supplier} — ${note}`, unitCost });
+        const value = round2(qty * unitCost);
+        d.payables.unshift({ id: uid('p'), code: nextCode(d.payables, 'CP'), supplier, category: 'Papel e materiais', description: `${mat.name} — ${qty} folhas`, amount: value, dueDate: isoDate(addDays(today(), 28)), recurrence: 'Única', status: 'Pendente', createdAt: nowIso(), accounting: 'paymentOnly', costCenter: 'Produção', notes: note });
+        audit(d, 'Estoque', 'Entrada de material', `${mat.name}: +${qty} folhas a ${money(unitCost)} — ${supplier}`);
+      }),
+    /** OP-039: massa simulada para teste de volume (marcada como simulada). */
+    generateOpMass: (n: number) =>
+      commit((d) => {
+        if (me().role !== 'admin') throw new Error('Somente Administrador.');
+        const orders = d.orders.filter((o) => !['Orçamento', 'Aguardando aprovação', 'Cancelado'].includes(o.commercialStatus));
+        const statuses = OP_FLOW.slice(1);
+        for (let i = 0; i < n; i++) {
+          const o = orders[i % orders.length];
+          const op = buildOp(d, { orderId: o.id, itemId: o.items[0].id, quantity: 1000 + (i % 9) * 500, dueDate: isoDate(addDays(today(), (i % 30) - 10)), materialId: d.materials[i % d.materials.length].id, sheetW: 45, sheetH: 32, openW: 10, openH: 15, colorsFront: 1 + (i % 4), colorsBack: i % 3, impositions: 8, sheets: Math.ceil((1000 + (i % 9) * 500) / 8), finishing: [], machineId: d.machines[i % d.machines.length].id, sector: 'Impressão offset', notes: 'Massa de teste', artFile: `massa-${i}.pdf`, artRev: 'A' }, actor(), 'Pedido');
+          op.status = statuses[i % statuses.length];
+          op.simulated = true;
+          d.productionOrders.push(op);
+        }
+        audit(d, 'OP', 'Massa de teste', `${n} OPs simuladas geradas`);
+      }),
+    clearOpMass: () =>
+      commit((d) => {
+        const n = d.productionOrders.filter((x) => x.simulated).length;
+        d.productionOrders = d.productionOrders.filter((x) => !x.simulated);
+        audit(d, 'OP', 'Massa de teste removida', `${n} OPs simuladas`);
+      }),
+    /** Backup completo do estado da demo (JSON). */
+    exportBackup: () => {
+      commit((d) => audit(d, 'Sistema', 'Backup exportado', 'JSON completo da demo'));
+      return JSON.stringify(get());
+    },
+    importBackup: (json: string) =>
+      commit((d) => {
+        const data = JSON.parse(json) as DbState;
+        if (data.version !== SEED_VERSION || !Array.isArray(data.orders)) throw new Error('Backup incompatível com esta versão.');
+        Object.assign(d, data);
+        audit(d, 'Sistema', 'Backup restaurado', `${data.orders.length} pedidos, ${data.productionOrders?.length ?? 0} OPs`);
+      }),
+
     // ---------- Usuários / Configurações ----------
     setAdminUser: (id: string) =>
       commit((d) => {
@@ -1204,6 +1680,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const commit = useCallback((fn: (d: DbState) => void) => {
     const next = structuredClone(ref.current);
     fn(next); // se lançar erro, o estado não muda (transação)
+    // Teste OP-035: simula queda durante o salvamento — nada é gravado.
+    const w = window as unknown as { __printflowFailNext?: boolean };
+    if (w.__printflowFailNext) {
+      w.__printflowFailNext = false;
+      throw new Error('Falha simulada durante o salvamento: a operação não foi gravada. Tente novamente.');
+    }
     ref.current = next;
     setDb(next);
   }, []);
@@ -1243,6 +1725,8 @@ export function useStore() {
   if (!v) throw new Error('useStore fora do StoreProvider');
   return v;
 }
+
+export { nextOpNumber };
 
 export function useCurrentUser() {
   const { db } = useStore();

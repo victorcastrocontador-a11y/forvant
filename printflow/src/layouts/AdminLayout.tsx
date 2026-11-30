@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowDownCircle,
   ArrowUpCircle,
@@ -34,6 +34,8 @@ import {
   Scale,
   ShieldCheck,
   Contact,
+  Warehouse,
+  LogOut,
   FileSpreadsheet,
   FileLock2,
   PieChart,
@@ -44,6 +46,7 @@ import { Avatar, EmptyState, IconButton, PageSkeleton } from '../components/ui';
 import { canAccess, effectiveStatus, ROLE_LABEL, useCurrentUser, useStore } from '../store/StoreContext';
 import { useSimulatedLoading } from '../hooks/useSimulatedLoading';
 import { cls, relativeTime } from '../lib/format';
+import { isLate } from '../lib/production';
 
 interface MenuItem {
   key: string;
@@ -62,6 +65,7 @@ export function useAdminMenu() {
   // Meses já terminados que ainda estão abertos (a fechar)
   const now = new Date();
   const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const lateOps = db.productionOrders.filter((o) => !o.simulated && isLate(o)).length;
   const payrollPending = db.payrollImports.filter((x) => ['Aguardando aprovação', 'Importado'].includes(x.status)).length;
   const pendingClose = Array.from({ length: 12 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - 1 - i, 1);
@@ -80,6 +84,8 @@ export function useAdminMenu() {
         { key: 'precos', to: '/admin/precos', label: 'Regras de preço', icon: Calculator },
         { key: 'artes', to: '/admin/artes', label: 'Artes enviadas', icon: Image, badge: pendingArts },
         { key: 'producao', to: '/admin/producao', label: 'Produção', icon: Factory },
+        { key: 'ops', to: '/admin/ops', label: 'Ordens de produção', icon: ClipboardList, badge: lateOps },
+        { key: 'estoque', to: '/admin/estoque', label: 'Estoque e máquinas', icon: Warehouse },
       ],
     },
     {
@@ -218,6 +224,7 @@ function UserSwitcher() {
                 </span>
               </button>
             ))}
+          <button role="menuitem" onClick={() => { setOpen(false); api.adminLogout(); }} className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50"><LogOut className="h-4 w-4" /> Sair</button>
           <p className="mt-1 border-t border-slate-100 px-3 pt-2 text-[11px] text-ink-muted">Os menus são ocultados conforme o perfil. Em produção, a autenticação seria real.</p>
         </div>
       )}
@@ -254,6 +261,7 @@ function Notifications() {
 }
 
 export default function AdminLayout() {
+  const { db } = useStore();
   const loc = useLocation();
   const navigate = useNavigate();
   const user = useCurrentUser();
@@ -264,6 +272,7 @@ export default function AdminLayout() {
   const key = keyFromPath(loc.pathname);
   const allowed = canAccess(user.role, key);
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
+  const loggedIn = db.adminLoggedIn;
 
   useEffect(() => {
     setDrawer(false);
@@ -271,6 +280,9 @@ export default function AdminLayout() {
   }, [loc.pathname]);
 
   const bottom = ['dashboard', 'pedidos', 'whatsapp', 'financeiro', 'producao', 'contas-a-receber', 'artes'].filter((k) => canAccess(user.role, k)).slice(0, 4);
+
+  // OP-029: sem sessão, nenhuma tela do backoffice é exibida
+  if (!loggedIn) return <Navigate to={`/admin/entrar?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
 
   return (
     <div className="flex h-screen overflow-hidden bg-canvas">

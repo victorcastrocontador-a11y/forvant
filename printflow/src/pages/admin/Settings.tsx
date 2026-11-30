@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Building2, CalendarX, Database, Factory, MessageCircle, Plug, RotateCcw, Save, Trash2, Plus } from 'lucide-react';
+import { Download, Upload, Building2, CalendarX, Database, Factory, MessageCircle, Plug, RotateCcw, Save, Trash2, Plus } from 'lucide-react';
 import type { ProductionRule } from '../../types';
 import { useStore } from '../../store/StoreContext';
 import { Button, Card, CardHeader, ConfirmDialog, Field, IconButton, Input, PageHeader, Select, Textarea } from '../../components/ui';
@@ -103,7 +103,14 @@ export default function Settings() {
             <li>A receber: <b>{db.receivables.length}</b></li><li>A pagar: <b>{db.payables.length}</b></li>
             <li>Artes: <b>{db.arts.length}</b></li><li>Lançamentos de caixa: <b>{db.ledger.length}</b></li>
           </ul>
-          <Button variant="danger" icon={RotateCcw} className="mt-4" onClick={() => setReset(true)}>Restaurar dados da demo</Button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="outline" icon={Download} onClick={() => { const json = api.exportBackup(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = `printflow-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); toast.success('Backup gerado', 'Guarde antes de testes destrutivos.'); }}>Exportar backup</Button>
+            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold hover:bg-slate-50">
+              <Upload className="h-4 w-4" /> Restaurar backup
+              <input type="file" accept="application/json" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { api.importBackup(String(r.result)); toast.success('Backup restaurado'); } catch (err) { toast.error('Backup inválido', (err as Error).message); } }; r.readAsText(f); }} />
+            </label>
+            <Button variant="danger" icon={RotateCcw} onClick={() => setReset(true)}>Restaurar dados da demo</Button>
+          </div>
         </Card>
       </div>
       <ConfirmDialog open={reset} onClose={() => setReset(false)} title="Restaurar dados da demo?" message="Todas as alterações feitas nesta demonstração serão perdidas." confirmLabel="Restaurar" onConfirm={() => { api.resetDemo(); toast.success('Dados restaurados'); }} />
