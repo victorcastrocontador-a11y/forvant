@@ -45,6 +45,8 @@ import HrReports from './pages/admin/hr/HrReports';
 import OpList from './pages/admin/op/OpList';
 import OpDetail from './pages/admin/op/OpDetail';
 import Stock from './pages/admin/op/Stock';
+import OffsetQuotes from './pages/admin/offset/OffsetQuotes';
+import OffsetParams from './pages/admin/offset/OffsetParams';
 import AdminLogin from './pages/admin/AdminLogin';
 
 export default function App() {
@@ -98,6 +100,8 @@ export default function App() {
         <Route path="ops" element={<OpList />} />
         <Route path="ops/:id" element={<OpDetail />} />
         <Route path="estoque" element={<Stock />} />
+        <Route path="orcamentos-offset" element={<OffsetQuotes />} />
+        <Route path="parametros-offset" element={<OffsetParams />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Route>
     </Routes>

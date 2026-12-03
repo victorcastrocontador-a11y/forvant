@@ -40,6 +40,8 @@ import {
   FileLock2,
   PieChart,
   type LucideIcon,
+  FileStack,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { Logo } from '../components/ProductArt';
 import { Avatar, EmptyState, IconButton, PageSkeleton } from '../components/ui';
@@ -59,6 +61,7 @@ interface MenuItem {
 export function useAdminMenu() {
   const { db } = useStore();
   const unread = db.conversations.reduce((a, c) => a + c.unread, 0);
+  const offsetOpen = db.offsetQuotes.filter((q) => q.status === 'Aprovado' || q.status === 'Enviado').length;
   const pendingArts = db.arts.filter((a) => a.status === 'Aguardando análise').length;
   const quotes = db.orders.filter((o) => o.commercialStatus === 'Orçamento' || o.commercialStatus === 'Aguardando aprovação').length;
   const lateRec = db.receivables.filter((r) => effectiveStatus(r) === 'Atrasado').length;
@@ -79,6 +82,7 @@ export function useAdminMenu() {
         { key: 'pedidos', to: '/admin/pedidos', label: 'Pedidos', icon: ShoppingBag },
         { key: 'orcamentos', to: '/admin/orcamentos', label: 'Orçamentos', icon: FileText, badge: quotes },
         { key: 'whatsapp', to: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle, badge: unread },
+        { key: 'orcamentos-offset', to: '/admin/orcamentos-offset', label: 'Orçamentos Offset', icon: FileStack, badge: offsetOpen },
         { key: 'clientes', to: '/admin/clientes', label: 'Clientes', icon: Users },
         { key: 'produtos', to: '/admin/produtos', label: 'Produtos', icon: Package },
         { key: 'precos', to: '/admin/precos', label: 'Regras de preço', icon: Calculator },
@@ -86,6 +90,7 @@ export function useAdminMenu() {
         { key: 'producao', to: '/admin/producao', label: 'Produção', icon: Factory },
         { key: 'ops', to: '/admin/ops', label: 'Ordens de produção', icon: ClipboardList, badge: lateOps },
         { key: 'estoque', to: '/admin/estoque', label: 'Estoque e máquinas', icon: Warehouse },
+        { key: 'parametros-offset', to: '/admin/parametros-offset', label: 'Parâmetros do Offset', icon: SlidersHorizontal },
       ],
     },
     {

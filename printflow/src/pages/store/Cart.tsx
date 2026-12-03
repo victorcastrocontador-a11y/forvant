@@ -5,6 +5,7 @@ import { ProductArt } from '../../components/ProductArt';
 import { Breadcrumbs, Button, Card, EmptyState, Tooltip } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { calculatePrice } from '../../lib/pricing';
+import { isPublic } from '../../lib/offsetQuote';
 import { money, number } from '../../lib/format';
 
 export default function Cart() {
@@ -14,7 +15,7 @@ export default function Cart() {
   const rows = db.cart
     .map((ci) => {
       const p = db.products.find((x) => x.id === ci.productId);
-      return p ? { ci, p, b: calculatePrice(p, ci.config, { settings: db.settings }) } : null;
+      return p && isPublic(p) ? { ci, p, b: calculatePrice(p, ci.config, { settings: db.settings }) } : null;
     })
     .filter(Boolean) as { ci: (typeof db.cart)[number]; p: (typeof db.products)[number]; b: ReturnType<typeof calculatePrice> }[];
   const subtotal = rows.reduce((a, r) => a + r.b.subtotal, 0);
@@ -23,6 +24,12 @@ export default function Cart() {
     <div className="mx-auto max-w-7xl px-4 py-8">
       <Breadcrumbs items={[{ label: 'Carrinho' }]} />
       <h1 className="text-3xl font-extrabold tracking-tight">Carrinho</h1>
+      {db.cart.length > rows.length && (
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-sun-50 p-4 text-sm text-amber-800">
+          {db.cart.length - rows.length} item(ns) do carrinho não está(ão) mais disponível(is) para compra online e foi(ram) ocultado(s). Produtos técnicos são atendidos pelo WhatsApp.
+          <button className="font-semibold underline" onClick={() => db.cart.filter((ci) => !rows.some((r) => r.ci.id === ci.id)).forEach((ci) => api.removeFromCart(ci.id))}>Remover</button>
+        </div>
+      )}
 
       {!rows.length ? (
         <Card className="mt-6">

@@ -20,6 +20,8 @@ import type {
   FinanceStatus,
   ItemConfig,
   JournalLine,
+  OffsetQuote,
+  OffsetQuoteInput,
   OpStatus,
   Order,
   OrderItem,
@@ -39,6 +41,7 @@ import { calculatePrice, checkCoupon, couponDiscount } from '../lib/pricing';
 import { accumulatedOf, closingChecks, closingSimulation, findEntry, monthChecks, post, reverse, round2, runDepreciation } from '../lib/accounting';
 import { buildRows, fileHash, headerSignature, parseCsv } from '../lib/payroll';
 import { actualCost, addHistory, artApproved as opArtApproved, buildOp, calcOffset, CRITICAL, currentRevision, effectiveIdx, FIELD_LABEL, idx, isReleased, moveStock, nextOpNumber, OP_FLOW, opSnapshot, pointing, prerequisite, pv, syncOrder, validateOp, type NewOpInput } from '../lib/production';
+import { calcQuote, currentRev, clientSummary, isOffset, isPublic, nextQuoteNumber, validateQuote } from '../lib/offsetQuote';
 import { payrollPayables, postPayroll, postDiscount, postPayableAccrual, postPayablePayment, postReceipt, postReceivableAccrual, postRefund, postSale, reversePayableAccrual, reverseSale } from '../lib/postings';
 
 /**
@@ -73,6 +76,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   financeiro: 'Financeiro',
   contador: 'Contabilidade',
   rh: 'Recursos Humanos',
+  orcamentista: 'Orçamentista',
 };
 
 const ACCOUNTING_REPORTS = ['lancamentos', 'razao', 'balancete', 'balanco', 'dre', 'patrimonio'];
@@ -80,11 +84,12 @@ const ACCOUNTING_REPORTS = ['lancamentos', 'razao', 'balancete', 'balanco', 'dre
 /** Menus visíveis por perfil. Em produção, as permissões também são validadas no backend (RBAC). */
 export const ROLE_ACCESS: Record<Role, string[] | 'all'> = {
   admin: 'all',
-  atendimento: ['dashboard', 'pedidos', 'orcamentos', 'whatsapp', 'clientes', 'produtos', 'artes', 'producao', 'ops'],
+  atendimento: ['dashboard', 'pedidos', 'orcamentos', 'whatsapp', 'orcamentos-offset', 'clientes', 'produtos', 'artes', 'producao', 'ops'],
   producao: ['dashboard', 'pedidos', 'artes', 'producao', 'ops', 'estoque'],
-  financeiro: ['dashboard', 'pedidos', 'clientes', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', ...ACCOUNTING_REPORTS, 'folha', 'relatorios-rh', 'ops', 'estoque'],
+  financeiro: ['dashboard', 'pedidos', 'orcamentos-offset', 'clientes', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', ...ACCOUNTING_REPORTS, 'folha', 'relatorios-rh', 'ops', 'estoque'],
   contador: ['dashboard', 'financeiro', 'contas-a-pagar', 'contas-a-receber', 'fluxo-de-caixa', 'relatorios', 'plano-de-contas', 'fechamento', 'auditoria', ...ACCOUNTING_REPORTS, 'folha', 'relatorios-rh', 'ops'],
   rh: ['dashboard', 'colaboradores', 'folha', 'holerites', 'relatorios-rh'],
+  orcamentista: ['dashboard', 'orcamentos-offset', 'parametros-offset', 'produtos', 'ops', 'estoque'],
 };
 
 export function canAccess(role: Role, key: string) {
@@ -109,6 +114,14 @@ export const OP_PERM = {
   exception: (r: Role) => r === 'admin',
   costs: (r: Role) => ['admin', 'financeiro', 'contador'].includes(r),
   stock: (r: Role) => ['admin', 'financeiro'].includes(r),
+};
+/** Orçamento Offset (seção 25.6). Cliente nunca acessa o módulo interno. */
+export const OFFSET_PERM = {
+  quote: (r: Role) => ['admin', 'atendimento', 'orcamentista'].includes(r),
+  params: (r: Role) => ['admin', 'orcamentista'].includes(r),
+  belowMinMargin: (r: Role) => ['admin', 'orcamentista'].includes(r),
+  seeCosts: (r: Role) => ['admin', 'orcamentista', 'financeiro', 'contador'].includes(r),
+  channels: (r: Role) => r === 'admin',
 };
 /** Produção não vê valores financeiros sensíveis. */
 export const canSeeMoney = (role: Role) => role !== 'producao';
@@ -356,6 +369,8 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
     // ---------- Carrinho ----------
     addToCart: (productId: string, config: ItemConfig, artFileName?: string) =>
       commit((d) => {
+        const p = d.products.find((x) => x.id === productId);
+        if (!p || !isPublic(p)) throw new Error('Produto indisponível na loja online.');
         d.cart.push({ id: uid('ci'), productId, config, artFileName, addedAt: nowIso() });
       }),
     updateCartItem: (id: string, patch: { config?: ItemConfig; artFileName?: string }) =>
@@ -371,7 +386,7 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
         const o = d.orders.find((x) => x.id === orderId);
         if (!o) return;
         o.items.forEach((it) => {
-          if (d.products.some((p) => p.id === it.productId && p.active)) {
+          if (d.products.some((p) => p.id === it.productId && isPublic(p))) {
             d.cart.push({ id: uid('ci'), productId: it.productId, config: structuredClone(it.config), addedAt: nowIso() });
             added++;
           }
@@ -422,6 +437,10 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
       let created: Order | null = null;
       commit((d) => {
         if (!d.cart.length) throw new Error('Carrinho vazio.');
+        // Canal: produtos de atendimento interno (ex.: Offset) não passam pelo checkout público.
+        const blockedItem = d.cart.find((ci) => !d.products.some((p) => p.id === ci.productId && isPublic(p)));
+        const blocked = blockedItem && d.products.find((p) => p.id === blockedItem.productId);
+        if (blockedItem) throw new Error(`${blocked?.name ?? 'Produto'} não está disponível para compra no site. Fale com o atendimento pelo WhatsApp.`);
         // Recalcula todos os itens com os dados atuais do produto (nunca confiar no preço do carrinho).
         const items = d.cart.map((ci) => priceItem(d, ci.productId, ci.config, input.artFiles[ci.id] ?? ci.artFileName));
         const subtotal = round2(items.reduce((a, b) => a + b.price, 0));
@@ -482,6 +501,7 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
     createQuote: (q: QuoteInput): Order => {
       let created: Order | null = null;
       commit((d) => {
+        if (isOffset(d.products.find((p) => p.id === q.productId))) throw new Error('Produtos Offset são orçados pelo "Orçamento Offset" dentro da conversa do WhatsApp.');
         const it = priceItem(d, q.productId, q.config);
         const cust = q.customerId ? d.customers.find((c) => c.id === q.customerId)! : upsertCustomer(d, { name: q.name, phone: q.phone }, q.channel);
         const number = Math.max(1000, ...d.orders.map((o) => o.number)) + 1;
@@ -704,6 +724,13 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
     saveProduct: (p: Product) =>
       commit((d) => {
         const i = d.products.findIndex((x) => x.id === p.id);
+        const prevChannel = i >= 0 ? d.products[i].channel : 'site_publico';
+        if (p.channel !== prevChannel || (i >= 0 && d.products[i].productionType !== p.productionType)) {
+          if (!OFFSET_PERM.channels(me().role)) throw new Error('Somente o Administrador altera canal e tipo de produção.');
+          if (i >= 0) audit(d, 'Produtos', 'Canal de venda', `${p.name}: ${d.products[i].channel} → ${p.channel} · ${d.products[i].productionType} → ${p.productionType}`);
+        }
+        // Itens que deixaram de ser públicos saem dos carrinhos.
+        if (p.channel === 'whatsapp_interno') d.cart = d.cart.filter((c) => c.productId !== p.id);
         if (i >= 0) {
           const changes = priceDiff(d.products[i], p);
           const next = { ...p, priceVersion: d.products[i].priceVersion };
@@ -824,6 +851,178 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
       commit((d) => {
         const c = d.conversations.find((x) => x.id === convId);
         if (c) c.orderId = orderId;
+      }),
+
+    // ---------- Orçamento Offset no atendimento (seção 25) ----------
+    saveOffsetQuote: (convId: string, input: OffsetQuoteInput, opts: { quoteId?: string; reason?: string } = {}): OffsetQuote => {
+      let saved: OffsetQuote | null = null;
+      commit((d) => {
+        const role = me().role;
+        if (!OFFSET_PERM.quote(role)) throw new Error('Seu perfil não cria orçamento Offset.');
+        const conv = d.conversations.find((c) => c.id === convId);
+        if (!conv) throw new Error('O orçamento Offset é criado dentro de uma conversa do WhatsApp.');
+        const errs = validateQuote(d, input, { canBelowMin: OFFSET_PERM.belowMinMargin(role) });
+        if (errs.length) throw new Error([...new Set(errs.map((e) => e.message))].join(' '));
+        const product = d.products.find((p) => p.id === input.productId)!;
+        const calc = calcQuote(d, input);
+        const cust = conv.customerId ? d.customers.find((c) => c.id === conv.customerId)! : upsertCustomer(d, { name: conv.name, phone: conv.phone }, 'whatsapp');
+        conv.customerId = cust.id;
+        const now = nowIso();
+        let q = opts.quoteId ? d.offsetQuotes.find((x) => x.id === opts.quoteId) : undefined;
+        if (opts.quoteId && !q) throw new Error('Orçamento não encontrado.');
+        if (q) {
+          if (['Convertido', 'Cancelado'].includes(q.status)) throw new Error(`Orçamento ${q.status.toLowerCase()} não pode ser revisado.`);
+          if (!opts.reason?.trim()) throw new Error('Informe o motivo da revisão.');
+          const rev = currentRev(q).rev + 1;
+          q.revisions.push({ rev, at: now, by: actor(), input: structuredClone(input), calc, reason: opts.reason.trim() });
+          q.productId = product.id;
+          q.productName = product.name;
+          q.status = 'Rascunho';
+          q.approval = undefined;
+          q.refusal = undefined;
+          q.validUntil = isoDate(addDays(today(), d.opConfig.quoteValidityDays));
+          q.history.push({ at: now, by: actor(), text: `Revisão ${rev} — ${opts.reason.trim()}` });
+          audit(d, 'Orçamento Offset', 'Revisão', `${q.number} rev. ${rev} — ${money(calc.price)} — ${opts.reason.trim()}`);
+          conv.messages.push({ id: uid('m'), from: 'sistema', text: `${q.number} revisão ${rev} salva (interno)`, at: now });
+        } else {
+          q = {
+            id: uid('oq'), number: nextQuoteNumber(d), conversationId: conv.id, customerId: cust.id, customerName: cust.name, phone: conv.phone, attendant: actor(),
+            productId: product.id, productName: product.name, status: 'Rascunho', revisions: [{ rev: 1, at: now, by: actor(), input: structuredClone(input), calc }],
+            validUntil: isoDate(addDays(today(), d.opConfig.quoteValidityDays)), createdAt: now, history: [{ at: now, by: actor(), text: `Rascunho criado na conversa com ${conv.name}` }],
+          };
+          d.offsetQuotes.unshift(q);
+          audit(d, 'Orçamento Offset', 'Criação', `${q.number} — ${cust.name} — ${product.name} — ${input.quantity} un — ${money(calc.price)}`);
+          conv.messages.push({ id: uid('m'), from: 'sistema', text: `${q.number} criado como rascunho (interno)`, at: now });
+          log(d, `Orçamento Offset ${q.number} criado para ${cust.name}`, 'order');
+        }
+        saved = q;
+      });
+      return saved as unknown as OffsetQuote;
+    },
+    sendOffsetQuote: (quoteId: string) =>
+      commit((d) => {
+        if (!OFFSET_PERM.quote(me().role)) throw new Error('Seu perfil não envia orçamento Offset.');
+        const q = d.offsetQuotes.find((x) => x.id === quoteId);
+        if (!q) throw new Error('Orçamento não encontrado.');
+        if (!['Rascunho', 'Enviado'].includes(q.status)) throw new Error(`Orçamento ${q.status.toLowerCase()} não pode ser enviado.`);
+        const conv = d.conversations.find((c) => c.id === q.conversationId);
+        if (!conv) throw new Error('Conversa não encontrada.');
+        const r = currentRev(q);
+        const now = nowIso();
+        r.sentAt = now;
+        r.sentBy = actor();
+        q.status = 'Enviado';
+        // Somente o resumo comercial vai ao cliente: sem custos, margem, máquina ou chapas.
+        conv.messages.push({ id: uid('m'), from: 'atendente', text: 'Segue o orçamento 👇 Para aprovar, é só responder "aprovado".', at: now, quote: { title: `Orçamento ${q.number}`, productName: q.productName, summary: clientSummary(d, q), total: r.calc.price, days: r.input.productionDays, offsetQuoteId: q.id } });
+        if (conv.status === 'Resolvida') conv.status = 'Aguardando cliente';
+        q.history.push({ at: now, by: actor(), text: `Resumo da revisão ${r.rev} enviado pelo WhatsApp` });
+        audit(d, 'Orçamento Offset', 'Envio ao cliente', `${q.number} rev. ${r.rev} — ${money(r.calc.price)}`);
+      }),
+    approveOffsetQuote: (quoteId: string, note: string) =>
+      commit((d) => {
+        if (!OFFSET_PERM.quote(me().role)) throw new Error('Seu perfil não registra aprovação.');
+        const q = d.offsetQuotes.find((x) => x.id === quoteId);
+        if (!q) throw new Error('Orçamento não encontrado.');
+        const r = currentRev(q);
+        if (q.status !== 'Enviado' || !r.sentAt) throw new Error('Envie o resumo da revisão atual ao cliente antes de registrar a aprovação.');
+        if (parseDate(q.validUntil) < today()) throw new Error(`Orçamento vencido em ${q.validUntil.split('-').reverse().join('/')}. Faça uma revisão para atualizar preço e validade.`);
+        if (!note.trim()) throw new Error('Registre como o cliente aprovou (ex.: mensagem "aprovado").');
+        const now = nowIso();
+        q.status = 'Aprovado';
+        q.approval = { at: now, by: actor(), rev: r.rev, note: note.trim() };
+        q.history.push({ at: now, by: actor(), text: `Aprovação do cliente registrada (rev. ${r.rev}) — ${note.trim()}` });
+        const conv = d.conversations.find((c) => c.id === q.conversationId);
+        conv?.messages.push({ id: uid('m'), from: 'sistema', text: `Aprovação do ${q.number} (rev. ${r.rev}) registrada por ${actor()}`, at: now });
+        audit(d, 'Orçamento Offset', 'Aprovação do cliente', `${q.number} rev. ${r.rev} — ${note.trim()}`);
+      }),
+    refuseOffsetQuote: (quoteId: string, reason: string) =>
+      commit((d) => {
+        if (!OFFSET_PERM.quote(me().role)) throw new Error('Seu perfil não altera orçamento Offset.');
+        const q = d.offsetQuotes.find((x) => x.id === quoteId);
+        if (!q) throw new Error('Orçamento não encontrado.');
+        if (['Convertido', 'Cancelado', 'Recusado'].includes(q.status)) throw new Error(`Orçamento já ${q.status.toLowerCase()}.`);
+        if (!reason.trim()) throw new Error('Informe o motivo da recusa.');
+        q.status = 'Recusado';
+        q.refusal = { at: nowIso(), by: actor(), reason: reason.trim() };
+        q.history.push({ at: nowIso(), by: actor(), text: `Recusado — ${reason.trim()}` });
+        audit(d, 'Orçamento Offset', 'Recusa', `${q.number} — ${reason.trim()}`);
+      }),
+    convertOffsetQuote: (quoteId: string, paymentMethod: PaymentMethod, requestId: string): Order => {
+      let created: Order | null = null;
+      commit((d) => {
+        const q = d.offsetQuotes.find((x) => x.id === quoteId);
+        if (!q) throw new Error('Orçamento não encontrado.');
+        if (d.processedRequests.includes(requestId) || q.status === 'Convertido') {
+          created = d.orders.find((o) => o.id === q.orderId) ?? null;
+          return;
+        }
+        if (!OFFSET_PERM.quote(me().role)) throw new Error('Seu perfil não converte orçamento em pedido.');
+        const r = currentRev(q);
+        if (q.status !== 'Aprovado' || q.approval?.rev !== r.rev) throw new Error('Somente orçamento aprovado pelo cliente (revisão atual) pode virar pedido.');
+        const product = d.products.find((p) => p.id === q.productId);
+        if (!product) throw new Error('Produto não encontrado.');
+        const cust = d.customers.find((c) => c.id === q.customerId)!;
+        const now = nowIso();
+        const number = Math.max(1000, ...d.orders.map((o) => o.number)) + 1;
+        const summary = [...clientSummary(d, q).slice(0, -1), `Orçamento ${q.number} rev. ${r.rev}`];
+        const item: OrderItem = { id: uid('it'), productId: product.id, productName: product.name, config: { quantity: r.input.quantity, selections: {}, urgency: 'normal', notes: r.input.notes }, summary, price: r.calc.price, days: r.input.productionDays, priceVersion: product.priceVersion };
+        const o: Order = {
+          id: uid('o'), number, customerId: cust.id, customerName: cust.name, customerPhone: cust.phone, items: [item],
+          subtotal: r.calc.price, shipping: 0, discount: 0, total: r.calc.price, paymentMethod, channel: 'whatsapp',
+          commercialStatus: 'Aguardando pagamento', productionStatus: 'Aguardando arte', createdAt: now,
+          dueDate: isoDate(addBusinessDays(today(), r.input.productionDays, d.settings.blockedDates)),
+          delivery: { type: 'retirada', label: 'Retirada na loja' }, files: [],
+          history: [{ at: now, by: actor(), text: `Pedido criado a partir do orçamento ${q.number} (rev. ${r.rev}, aprovado em ${q.approval!.at.slice(0, 10).split('-').reverse().join('/')})` }],
+          notes: r.input.notes, conversationId: q.conversationId, offsetQuoteId: q.id,
+        };
+        d.orders.unshift(o);
+        createReceivables(d, o);
+        q.status = 'Convertido';
+        q.orderId = o.id;
+        q.history.push({ at: now, by: actor(), text: `Convertido no pedido ${pv(number)}` });
+        d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
+        const conv = d.conversations.find((c) => c.id === q.conversationId);
+        if (conv) {
+          conv.orderId = o.id;
+          conv.messages.push({ id: uid('m'), from: 'atendente', text: `✅ Pedido ${pv(number)} confirmado! Valor: ${money(o.total)} (${paymentMethod === 'pix' ? `Pix: ${d.settings.pixKey}` : paymentMethod === 'boleto' ? 'boleto enviado por e-mail' : paymentMethod}). Envie a arte final por aqui quando estiver pronta.`, at: now });
+          conv.messages.push({ id: uid('m'), from: 'sistema', text: `${q.number} convertido no pedido ${pv(number)} · conta a receber gerada (interno)`, at: now });
+        }
+        log(d, `Orçamento ${q.number} convertido no pedido #${number}`, 'order');
+        audit(d, 'Orçamento Offset', 'Conversão em pedido', `${q.number} → ${pv(number)} — ${money(o.total)}`);
+        created = o;
+      });
+      return created as unknown as Order;
+    },
+
+    /** Parâmetros do Offset: custos, margens, validade e templates de mensagem (Orçamentista/Administrador). */
+    saveOffsetParams: (p: { opConfig: Partial<DbState['opConfig']>; materials: { id: string; costPerSheet: number }[]; machines: { id: string; hourCost: number; sheetsPerHour: number }[] }) =>
+      commit((d) => {
+        if (!OFFSET_PERM.params(me().role)) throw new Error('Somente Orçamentista ou Administrador alteram parâmetros do Offset.');
+        const c = { ...d.opConfig, ...p.opConfig };
+        if (!(c.platePrice >= 0 && c.dieCutPerThousand >= 0)) throw new Error('Custos não podem ser negativos.');
+        if (!(c.minMarginPct >= 0 && c.minMarginPct < 90 && c.defaultMarginPct >= c.minMarginPct && c.defaultMarginPct < 90)) throw new Error('Margem padrão deve ser maior ou igual à mínima e menor que 90%.');
+        if (!(Number.isInteger(c.quoteValidityDays) && c.quoteValidityDays > 0)) throw new Error('Validade do orçamento deve ser um inteiro de dias maior que zero.');
+        const changes: string[] = [];
+        (Object.keys(p.opConfig) as (keyof DbState['opConfig'])[]).forEach((k) => {
+          if (JSON.stringify(d.opConfig[k]) !== JSON.stringify(c[k])) changes.push(k === 'clientTemplates' ? 'templates de mensagem' : `${k}: ${JSON.stringify(d.opConfig[k])} → ${JSON.stringify(c[k])}`);
+        });
+        d.opConfig = c;
+        p.materials.forEach((m) => {
+          const mat = d.materials.find((x) => x.id === m.id);
+          if (!mat || mat.costPerSheet === m.costPerSheet) return;
+          if (!(m.costPerSheet > 0)) throw new Error(`Custo por folha inválido para ${mat.name}.`);
+          changes.push(`${mat.name}: ${money(mat.costPerSheet)} → ${money(m.costPerSheet)}/folha`);
+          mat.costPerSheet = m.costPerSheet;
+        });
+        p.machines.forEach((m) => {
+          const mc = d.machines.find((x) => x.id === m.id);
+          if (!mc || (mc.hourCost === m.hourCost && mc.sheetsPerHour === m.sheetsPerHour)) return;
+          if (!(m.hourCost > 0 && m.sheetsPerHour > 0)) throw new Error(`Valores inválidos para ${mc.name}.`);
+          changes.push(`${mc.name}: ${money(mc.hourCost)}/h, ${mc.sheetsPerHour} fl/h → ${money(m.hourCost)}/h, ${m.sheetsPerHour} fl/h`);
+          mc.hourCost = m.hourCost;
+          mc.sheetsPerHour = m.sheetsPerHour;
+        });
+        if (changes.length) audit(d, 'Orçamento Offset', 'Parâmetros', changes.join(' · '));
       }),
 
     // ---------- Contabilidade ----------
@@ -1214,6 +1413,10 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
           if (!/^OP-\d{4}-\d{4}$/.test(input.number.trim())) throw new Error('Número da OP no formato OP-AAAA-NNNN.');
           if (d.productionOrders.some((x) => x.number === input.number!.trim())) throw new Error(`O número ${input.number} já está em uso. Deixe em branco para numeração automática.`);
         }
+        const it0 = o.items.find((x) => x.id === input.itemId) ?? o.items[0];
+        const quote = o.offsetQuoteId ? d.offsetQuotes.find((x) => x.id === o.offsetQuoteId) : undefined;
+        // Seção 25.4: OP Offset só nasce de orçamento Offset aprovado e convertido em pedido.
+        if (isOffset(d.products.find((p) => p.id === it0?.productId)) && quote?.status !== 'Convertido') throw new Error('OP Offset só pode ser gerada a partir de um orçamento Offset aprovado e convertido em pedido (atendimento via WhatsApp).');
         const active = d.productionOrders.find((x) => x.orderId === o.id && x.itemId === input.itemId && x.status !== 'Cancelada');
         if (active) throw new Error(`Já existe a ${active.number} para este item do pedido.`);
         const origin = o.history.some((h) => h.text === 'Orçamento criado') ? 'Orçamento aprovado' : 'Pedido';
@@ -1221,6 +1424,13 @@ function makeApi(commit: (fn: (d: DbState) => void) => void, get: () => DbState)
         const errs = validateOp(d, op);
         if (errs.length) throw new Error(`Campos pendentes: ${[...new Set(errs.map((e) => FIELD_LABEL[e.field] ?? e.field))].join(', ')}.`);
         op.history[0].reason = requestId;
+        if (quote) {
+          op.offsetQuoteId = quote.id;
+          op.conversationId = o.conversationId;
+          op.history[0].text += ` · orçamento ${quote.number} rev. ${quote.approval?.rev ?? currentRev(quote).rev} · conversa WhatsApp`;
+          op.notifiedStatus = op.status;
+          d.conversations.find((c) => c.id === o.conversationId)?.messages.push({ id: uid('m'), from: 'sistema', text: `${op.number} gerada para o pedido ${pv(o.number)} (interno)`, at: nowIso(), auto: { opId: op.id, status: op.status } });
+        }
         d.productionOrders.unshift(op);
         d.processedRequests = [requestId, ...d.processedRequests].slice(0, 300);
         o.history.push({ at: nowIso(), by: actor(), text: `OP ${op.number} gerada` });

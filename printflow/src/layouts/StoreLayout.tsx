@@ -5,6 +5,7 @@ import { Logo } from '../components/ProductArt';
 import { IconButton, PageSkeleton, Tooltip } from '../components/ui';
 import { useStore } from '../store/StoreContext';
 import { useSimulatedLoading } from '../hooks/useSimulatedLoading';
+import { publicCategories } from '../lib/offsetQuote';
 import { cls } from '../lib/format';
 
 const nav = [
@@ -173,7 +174,7 @@ function Footer() {
         <div>
           <h4 className="mb-3 text-sm font-bold text-white">Produtos</h4>
           <ul className="space-y-2 text-sm">
-            {db.categories.slice(0, 6).map((c) => (
+            {publicCategories(db).slice(0, 6).map((c) => (
               <li key={c.id}>
                 <Link to={`/produtos?categoria=${c.id}`} className="hover:text-white">
                   {c.name}

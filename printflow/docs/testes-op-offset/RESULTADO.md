@@ -1,7 +1,7 @@
 # Resultado dos testes — OP Offset (MVP 1.0)
 
 **Sistema:** PrintFlow · **Módulo:** Ordem de Produção Offset · **Roteiro:** `roteiro-testes-op-offset-mvp.md`
-**Execução:** 30/11/2026, 17:00:05 · ambiente de demonstração (dados no LocalStorage do navegador, recriados no início) · execução automatizada pela interface com Playwright (`tests/op-offset.e2e.cjs`)
+**Execução:** 03/12/2026, 01:45:36 · ambiente de demonstração (dados no LocalStorage do navegador, recriados no início) · execução automatizada pela interface com Playwright (`tests/op-offset.e2e.cjs`)
 
 ## Resumo
 
@@ -28,7 +28,7 @@ Produto offset, cliente, pedido aprovado, regras de preço, máquina, material, 
 
 | Caso | Descrição | Perfil | Resultado | Observado | Evidências |
 |---|---|---|---|---|---|
-| OP-001 | Criação de OP a partir de pedido aprovado | atendimento | ✅ Aprovado | OP-2026-0003 criada em "Rascunho" a partir do PV-000587 (Cartagel, 10.000 un, prazo 10/12/2026, Triplex 320, 3x3, montagem 12, tiragem 834, 6 chapas). Histórico: "OP criada a partir do pedido PV-000587" por Mariana Lopes (Atendimento). O pedido mostra a OP. | [OP-001-gerar-op.jpg](evidencias/OP-001-gerar-op.jpg) · [OP-001-pedido-vinculado.jpg](evidencias/OP-001-pedido-vinculado.jpg) |
+| OP-001 | Criação de OP a partir de pedido aprovado | atendimento | ✅ Aprovado | OP-2026-0003 criada em "Rascunho" a partir do PV-000587 (Cartagel, 10.000 un, prazo 13/12/2026, Triplex 320, 3x3, montagem 12, tiragem 834, 6 chapas). Histórico: "OP criada a partir do pedido PV-000587 · orçamento ORC-OFF-2026-0003 rev. 1 · conversa WhatsApp" por Mariana Lopes (Atendimento). O pedido mostra a OP. | [OP-001-gerar-op.jpg](evidencias/OP-001-gerar-op.jpg) · [OP-001-pedido-vinculado.jpg](evidencias/OP-001-pedido-vinculado.jpg) |
 | OP-002 | Número único e sequência da OP | atendimento | ✅ Aprovado | Sequência OP-2026-0003, OP-2026-0004, OP-2026-0005 sem repetição. Número manual OP-2026-0003 recusado: "O número OP-2026-0003 já está em uso. Deixe em branco para numeração automática.". A busca encontra cada OP pelo número. | [OP-002.jpg](evidencias/OP-002.jpg) |
 | OP-003 | Validação dos campos obrigatórios | atendimento | ✅ Aprovado | Bloqueado com mensagem específica para: Quantidade, Prazo, Material, Formato, Cores, Tiragem, Arte, Acabamento, Setor, Pedido. Os demais campos permaneceram preenchidos. Acabamento só é exigido quando o produto tem acabamento configurado (a OP-2026-0004, de folheto, foi criada sem acabamento). Cliente, produto e gramatura vêm do pedido e do material: ficam vazios apenas sem pedido ou material, situações cobertas por "Pedido" e "Material". | [OP-003-validacao.jpg](evidencias/OP-003-validacao.jpg) |
 | OP-004 | Geração de OP com arte pendente | admin | ✅ Aprovado | Sem arte a OP ficou em "Aguardando arte" com a justificativa registrada. A liberação comum foi bloqueada ("Transição bloqueada Transição inválida: "Aguardando arte" → "Liberada para produção". Etap…"). O Administrador liberou por exceção com motivo, e isso ficou no histórico e na auditoria. | [OP-004.jpg](evidencias/OP-004.jpg) |
@@ -57,7 +57,7 @@ Produto offset, cliente, pedido aprovado, regras de preço, máquina, material, 
 | Caso | Descrição | Perfil | Resultado | Observado | Evidências |
 |---|---|---|---|---|---|
 | OP-019 | Geração do PDF da OP | producao | ✅ Aprovado | Documento v1 com os 17 campos exigidos, sem campos cortados. O PDF foi gerado pela impressão do navegador (A4). | [OP-019-documento.jpg](evidencias/OP-019-documento.jpg) · [OP-2026-0003-v1.pdf](evidencias/OP-2026-0003-v1.pdf) |
-| OP-020 | QR Code ou código da OP | — | ✅ Aprovado | O QR Code codifica /admin/ops/op2dn4fbhlcq. Lendo sem sessão, o sistema redireciona para o login e não mostra dados da OP. Após o login (Produção), a OP abre com o status atualizado (Pré-impressão). | [OP-020-sem-login.jpg](evidencias/OP-020-sem-login.jpg) · [OP-020-apos-login.jpg](evidencias/OP-020-apos-login.jpg) |
+| OP-020 | QR Code ou código da OP | — | ✅ Aprovado | O QR Code codifica /admin/ops/op7xbv4651os. Lendo sem sessão, o sistema redireciona para o login e não mostra dados da OP. Após o login (Produção), a OP abre com o status atualizado (Pré-impressão). | [OP-020-sem-login.jpg](evidencias/OP-020-sem-login.jpg) · [OP-020-apos-login.jpg](evidencias/OP-020-apos-login.jpg) |
 | OP-021 | Reimpressão da OP | producao | ✅ Aprovado | Observação técnica alterada pela Produção e documento v2 gerado com motivo (sem motivo foi recusado). A v1 foi preservada e aparece como "SUBSTITUÍDA"; a v2 é a "VIGENTE". Diferença destacada: Observações. Data e usuário de cada versão registrados. | [OP-021-v2.jpg](evidencias/OP-021-v2.jpg) · [OP-021-v1-substituida.jpg](evidencias/OP-021-v1-substituida.jpg) |
 
 ## 7. Integração com pedido, arte e financeiro
@@ -75,7 +75,7 @@ Produto offset, cliente, pedido aprovado, regras de preço, máquina, material, 
 | Caso | Descrição | Perfil | Resultado | Observado | Evidências |
 |---|---|---|---|---|---|
 | OP-027 | Permissão por perfil | — | ✅ Aprovado | Atendimento: cria OP sim, vê custos não · Produção: vê custos não, vê valor do pedido não · Financeiro: vê custos sim, edita parâmetros não · Contábil: consulta lançamentos sim · Administrador: acesso completo. | — |
-| OP-028 | Auditoria de alterações (estorno de apontamento) | producao | ✅ Aprovado | O histórico traz campo, valor anterior, valor novo, usuário e data/hora. Exemplos: quantity 1000→1200; dueDate 2026-12-03→2026-12-15; sheets 25→30; machineId —→Heidelberg GTO 52; arte Pendente→Reprovada. A arte A foi reprovada com motivo e a B aprovada. O apontamento de impressão da OP-2026-0003 foi estornado com motivo (870 folhas devolvidas ao estoque) e refeito. A auditoria geral tem 33 registros do módulo OP. | [OP-028.jpg](evidencias/OP-028.jpg) |
+| OP-028 | Auditoria de alterações (estorno de apontamento) | producao | ✅ Aprovado | O histórico traz campo, valor anterior, valor novo, usuário e data/hora. Exemplos: quantity 1000→1200; dueDate 2026-12-04→2026-12-15; sheets 25→30; machineId —→Heidelberg GTO 52; arte Pendente→Reprovada. A arte A foi reprovada com motivo e a B aprovada. O apontamento de impressão da OP-2026-0003 foi estornado com motivo (870 folhas devolvidas ao estoque) e refeito. A auditoria geral tem 33 registros do módulo OP. | [OP-028.jpg](evidencias/OP-028.jpg) |
 | OP-029 | Sessão e acesso direto | — | ✅ Aprovado | Sem login: redireciona para a tela de entrada sem expor dados (OP-020). Perfil Recursos Humanos: "Acesso restrito". Produção: acessa conforme o perfil. | [OP-029-sem-permissao.jpg](evidencias/OP-029-sem-permissao.jpg) |
 
 ## 9. Exceções
@@ -85,7 +85,7 @@ Produto offset, cliente, pedido aprovado, regras de preço, máquina, material, 
 | OP-030 | Prazo vencido | admin | ✅ Aprovado | A OP-2026-0002, com prazo vencido, aparece como "ATRASADA" na OP e na lista, e o dashboard conta 1 atrasada. A justificativa ficou no histórico. Alterar o prazo após a liberação exigiu Administrador e motivo. | [OP-030-dashboard.jpg](evidencias/OP-030-dashboard.jpg) |
 | OP-031 | Quantidade final menor que a solicitada | admin | ✅ Aprovado | Divergência sinalizada, com motivo exigido e aprovação pelo Administrador (Helena Prado (Administrador)). Só então a OP ficou "Pronta". O pedido não foi concluído sem aprovação. | [OP-031.jpg](evidencias/OP-031.jpg) |
 | OP-032 | Quantidade final maior que a solicitada | producao | ✅ Aprovado | Conferência com 5.040 un aprovadas para um pedido de 5.000: excedente de 40 sinalizado, classificação exigida ("Excedente de 40 un: classifique como sobra, estoque ou produção adicional.") e registrada como "Estoque". A quantidade do pedido continua 5.000. Feito no celular. | [OP-040-apontamento-celular.jpg](evidencias/OP-040-apontamento-celular.jpg) |
-| OP-033 | Falta de material | admin | ✅ Aprovado | Liberação recusada: "Estoque insuficiente de Triplex 300 g/m²: 400 folhas disponíveis, 2615 necessárias (tiragem + acerto).". A OP foi bloqueada com motivo, que aparece em destaque para a Produção e no painel da lista. O prazo continua 02/12/2026 . Alterar o prazo após a liberação exige o Administrador. | [OP-033.jpg](evidencias/OP-033.jpg) |
+| OP-033 | Falta de material | admin | ✅ Aprovado | Liberação recusada: "Estoque insuficiente de Triplex 300 g/m²: 400 folhas disponíveis, 2615 necessárias (tiragem + acerto).". A OP foi bloqueada com motivo, que aparece em destaque para a Produção e no painel da lista. O prazo continua 04/12/2026 . Alterar o prazo após a liberação exige o Administrador. | [OP-033.jpg](evidencias/OP-033.jpg) |
 | OP-034 | Retrabalho ou reimpressão | producao | ✅ Aprovado | Ocorrência de retrabalho vinculada à OP-2026-0003, com motivo, nova tiragem de 30 folhas (baixa no estoque referenciando a OP) e 1 chapa refeita (custo de R$ 38,00). O apontamento anterior continua no histórico. | [OP-034.jpg](evidencias/OP-034.jpg) |
 | OP-035 | Falha durante o salvamento | — | ✅ Aprovado | Com a falha simulada (window.__printflowFailNext), o sistema informou "Falha simulada durante o salvamento: a operação não foi gravada. Tente novamente." e nada foi gravado (5 OPs antes e depois). A nova tentativa criou exatamente 1 OP (OP-2026-0006), sem lançamento duplicado. Cada operação grava tudo ou nada. | — |
 
@@ -95,7 +95,7 @@ Produto offset, cliente, pedido aprovado, regras de preço, máquina, material, 
 |---|---|---|---|---|---|
 | OP-036 | Centro de custo da produção | contador | ✅ Aprovado | A OP-2026-0003 usa o centro de custo "Produção". Os 4 lançamentos de material (consumo, estorno, perda) trazem esse centro, e o filtro por centro de custo no diário os encontra. | [OP-036.jpg](evidencias/OP-036.jpg) |
 | OP-037 | Integração com folha importada | admin | ✅ Aprovado | A OP mostra o custo de pessoal dos centros Produção e Acabamento da última folha contabilizada, com a origem (lote e escritório). As 5 importações de folha ficaram inalteradas. | — |
-| OP-038 | Vínculo com DRE | contador | ✅ Aprovado | A receita do pedido continua em 4.1.01 (R$ 3.780,00, lançamento nº 205, sem alteração). Os custos de material da OP estão em 5.1.01 (Materiais consumidos), parte dos custos da DRE. A margem gerencial por pedido está na aba Custos da OP, e a do período, na DRE. | [OP-038-dre.jpg](evidencias/OP-038-dre.jpg) |
+| OP-038 | Vínculo com DRE | contador | ✅ Aprovado | A receita do pedido continua em 4.1.01 (R$ 3.780,00, lançamento nº 207, sem alteração). Os custos de material da OP estão em 5.1.01 (Materiais consumidos), parte dos custos da DRE. A margem gerencial por pedido está na aba Custos da OP, e a do período, na DRE. | [OP-038-dre.jpg](evidencias/OP-038-dre.jpg) |
 
 ## 11. Desempenho e usabilidade
 
@@ -109,7 +109,7 @@ Produto offset, cliente, pedido aprovado, regras de preço, máquina, material, 
 
 | Caso | Descrição | Perfil | Resultado | Observado | Evidências |
 |---|---|---|---|---|---|
-| REG-12 | Teste de regressão completo (seção 12) | — | ✅ Aprovado | Os 13 passos (criar pedido → gerar OP → arte → liberar → impressão → perda → acabamento → conferência → concluir → PDF → pedido → custos → auditoria) passaram na OP-2026-0003. Sem OP duplicada e com 220 lançamentos, nenhum desequilibrado. | — |
+| REG-12 | Teste de regressão completo (seção 12) | — | ✅ Aprovado | Os 13 passos (criar pedido → gerar OP → arte → liberar → impressão → perda → acabamento → conferência → concluir → PDF → pedido → custos → auditoria) passaram na OP-2026-0003. Sem OP duplicada e com 222 lançamentos, nenhum desequilibrado. | — |
 
 ## Casos reprovados
 

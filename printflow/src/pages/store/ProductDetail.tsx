@@ -8,6 +8,7 @@ import { Breadcrumbs, Button, Card, EmptyState, Input } from '../../components/u
 import { useToast } from '../../components/Toast';
 import { calculatePrice, defaultConfig, estimateShipping, findCoupon } from '../../lib/pricing';
 import { cls, maskCep, money, number } from '../../lib/format';
+import { isPublic } from '../../lib/offsetQuote';
 import type { ItemConfig } from '../../types';
 
 export default function ProductDetail() {
@@ -15,7 +16,7 @@ export default function ProductDetail() {
   const { db, api } = useStore();
   const toast = useToast();
   const navigate = useNavigate();
-  const p = db.products.find((x) => (x.id === id || x.slug === id) && x.active);
+  const p = db.products.find((x) => (x.id === id || x.slug === id) && isPublic(x));
   const [config, setConfig] = useState<ItemConfig | null>(() => (p ? defaultConfig(p) : null));
   const [showErrors, setShowErrors] = useState(false);
   const [view, setView] = useState(0);

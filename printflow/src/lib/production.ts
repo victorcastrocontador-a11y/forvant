@@ -222,20 +222,69 @@ export function syncOrder(d: DbState, op: ProductionOrder, by: string) {
     o.history.push({ at: new Date().toISOString(), by, text: `Produção: "${o.productionStatus}" → "${ps}" (OP ${op.number}: ${op.status})` });
     o.productionStatus = ps;
   }
+  notifyOp(d, op, by);
+}
+
+/* ---------------- Mensagens por status (seção 25.4) ---------------- */
+
+/** Status da OP que podem ser comunicados ao cliente (templates configuráveis). */
+export const NOTIFIABLE: OpStatus[] = ['Liberada para produção', 'Impressão', 'Acabamento', 'Pronta', 'Concluída'];
+
+export const DEFAULT_TEMPLATES: Partial<Record<OpStatus, string>> = {
+  'Liberada para produção': 'Olá, {cliente}! Seu pedido {pedido} foi liberado para produção. Previsão: {prazo}.',
+  Impressão: '{cliente}, seu pedido {pedido} entrou em impressão. 🖨️',
+  Acabamento: 'Seu pedido {pedido} está no acabamento. Falta pouco!',
+  Pronta: '✅ {cliente}, seu pedido {pedido} está pronto!',
+  Concluída: 'Pedido {pedido} finalizado ({entrega}). Obrigado pela preferência!',
+};
+
+export function fillTemplate(t: string, op: Pick<ProductionOrder, 'customerName' | 'orderNumber' | 'dueDate' | 'delivery'>) {
+  const first = op.customerName.split(' ')[0];
+  const due = op.dueDate ? parseDate(op.dueDate).toLocaleDateString('pt-BR') : '—';
+  return t
+    .replaceAll('{cliente}', first)
+    .replaceAll('{pedido}', pv(op.orderNumber))
+    .replaceAll('{prazo}', due)
+    .replaceAll('{entrega}', op.delivery ? `${op.delivery.type === 'entrega' ? 'entrega' : 'retirada'}: ${op.delivery.destination}` : 'retirada na loja');
+}
+
+/**
+ * Avanço da OP vinculada a uma conversa: nota interna sempre; mensagem ao cliente só para status
+ * com template ativo. O cliente nunca vê o número da OP, custos ou dados técnicos.
+ * TODO(API do WhatsApp): enviar o template aprovado pela Meta (mensagem fora da janela de 24 h).
+ */
+export function notifyOp(d: DbState, op: ProductionOrder, by: string) {
+  if (op.simulated || !op.conversationId || op.notifiedStatus === op.status) return;
+  const conv = d.conversations.find((c) => c.id === op.conversationId);
+  if (!conv) return;
+  op.notifiedStatus = op.status;
+  const at = new Date().toISOString();
+  conv.messages.push({ id: uid('m'), from: 'sistema', text: `${op.number}: ${op.status === 'Impressão' ? 'Em impressão' : op.status} (interno)`, at, auto: { opId: op.id, status: op.status } });
+  const tpl = d.opConfig.clientTemplates[op.status]?.trim();
+  if (d.opConfig.notifyClient && tpl && NOTIFIABLE.includes(op.status)) {
+    conv.messages.push({ id: uid('m'), from: 'atendente', text: fillTemplate(tpl, op), at, auto: { opId: op.id, status: op.status } });
+    if (conv.status === 'Resolvida') conv.status = 'Aguardando cliente';
+    op.history.push({ at, by, text: `Cliente avisado pelo WhatsApp (${op.status})` });
+  }
 }
 
 /* ---------------- Custos ---------------- */
 
-export function plannedCost(d: DbState, op: ProductionOrder) {
-  const mat = d.materials.find((m) => m.id === op.materialId);
-  const mach = d.machines.find((m) => m.id === op.machineId);
-  const sheets = op.sheets + op.spoilageSheets;
+/** Custo estimado de uma tiragem (usado pela OP e pelo orçamento Offset). */
+export function costFor(d: DbState, x: { materialId: string; machineId?: string; sheets: number; spoilageSheets: number; plates: number; finishing: string[] }) {
+  const mat = d.materials.find((m) => m.id === x.materialId);
+  const mach = d.machines.find((m) => m.id === x.machineId);
+  const sheets = x.sheets + x.spoilageSheets;
   const material = round2(sheets * (mat?.costPerSheet ?? 0));
-  const plates = round2(op.plates * d.opConfig.platePrice);
-  const hours = mach ? round2(sheets / mach.sheetsPerHour + op.plates * 0.15) : 0;
+  const plates = round2(x.plates * d.opConfig.platePrice);
+  const hours = mach ? round2(sheets / mach.sheetsPerHour + x.plates * 0.15) : 0;
   const machine = round2(hours * (mach?.hourCost ?? 0));
-  const finishing = op.finishing.length ? round2((op.sheets / 1000) * d.opConfig.dieCutPerThousand * op.finishing.length) : 0;
+  const finishing = x.finishing.length ? round2((x.sheets / 1000) * d.opConfig.dieCutPerThousand * x.finishing.length) : 0;
   return { sheets, material, plates, hours, machine, finishing, total: round2(material + plates + machine + finishing) };
+}
+
+export function plannedCost(d: DbState, op: ProductionOrder) {
+  return costFor(d, op);
 }
 
 export function actualCost(d: DbState, op: ProductionOrder) {
@@ -324,7 +373,10 @@ export interface NewOpInput {
 export function defaultsFor(d: DbState, o: Order, itemId?: string): NewOpInput {
   const it = o.items.find((x) => x.id === itemId) ?? o.items[0];
   const p = d.products.find((x) => x.id === it?.productId);
-  const s = p?.offset;
+  // Pedido vindo de orçamento Offset: a OP herda os dados técnicos da revisão aprovada.
+  const q = o.offsetQuoteId ? d.offsetQuotes.find((x) => x.id === o.offsetQuoteId) : undefined;
+  const qi = q ? (q.revisions.find((r) => r.rev === q.approval?.rev) ?? q.revisions[q.revisions.length - 1]).input : undefined;
+  const s = qi ? { ...p?.offset, ...qi, spoilagePct: p?.offset?.spoilagePct ?? 3, setupSheetsPerPlate: p?.offset?.setupSheetsPerPlate ?? 10 } : p?.offset;
   const quantity = it?.config.quantity ?? 0;
   const c = s ? calcOffset({ quantity, impositions: s.impositions, colorsFront: s.colorsFront, colorsBack: s.colorsBack, spoilagePct: s.spoilagePct, setupSheetsPerPlate: s.setupSheetsPerPlate }) : null;
   return {
@@ -344,7 +396,7 @@ export function defaultsFor(d: DbState, o: Order, itemId?: string): NewOpInput {
     finishing: s?.finishing ?? [],
     machineId: s?.machineId,
     sector: 'Impressão offset',
-    notes: '',
+    notes: qi?.notes ?? '',
     artFile: it?.artFileName,
     artRev: it?.artFileName ? 'A' : undefined,
   };

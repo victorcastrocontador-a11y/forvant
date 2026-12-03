@@ -55,14 +55,15 @@ O `/dist` é um SPA estático. Em hospedagens (Netlify, Vercel, S3 + CloudFront,
 9. **Contabilidade** → *Lançamentos*: veja a venda do pedido criado no passo 3 (D Clientes · C Receita de vendas). Crie um lançamento manual desequilibrado para ver o bloqueio e depois estorne um lançamento.
 10. *Patrimônio* → **Calcular depreciação** do mês atual. *Fechamento* → feche o mês anterior e **encerre o exercício anterior** (zeramento). *Balanço* e *Balancete* confirmam que tudo continua batendo.
 11. **Recursos humanos**: troque para o perfil *Recursos Humanos* → *Colaboradores* (CPF mascarado; clique no olho para ver — o acesso é auditado) → *Folha importada* → **Importar resumo** → *Usar exemplo com erros* para ver o relatório de linhas inválidas. Troque para *Contabilidade*, abra a folha *Aguardando aprovação*, **Aprovar** e **Contabilizar**: o lote contábil e as contas a pagar de salários, benefícios, FGTS e retenções são gerados, e o comparativo importado × lançado mostra ✓.
-12. *Logs de auditoria* mostra cada ação feita acima, com usuário e horário.
-13. *Configurações → Restaurar dados da demo* volta tudo ao estado inicial.
+12. **Offset pelo WhatsApp**: abra a conversa de *Thiago Rezende* → **Orçamento Offset** → cartela blister, 10.000 un → **Salvar rascunho** → **Enviar resumo pelo WhatsApp** → **Registrar aprovação** → **Converter em pedido** → **Gerar OP Offset**. Na loja, a cartela não aparece em lugar nenhum.
+13. *Logs de auditoria* mostra cada ação feita acima, com usuário e horário.
+14. *Configurações → Restaurar dados da demo* volta tudo ao estado inicial.
 
 Contas de cliente de demonstração (qualquer senha): `compras@graodourado.demo`, `livia.moraes@email.demo`, `contato@bemestar.demo`.
 
 Cupons: `PRINT10` (10%), `BEMVINDO` (R$ 20 acima de R$ 100), `FRETEGRATIS` (acima de R$ 150), `CARTAO15` (só cartões de visita), `BLACK25` (expirado — para ver a validação).
 
-Perfis do backoffice: Administrador, Atendimento, Produção, Financeiro, **Contabilidade** e **Recursos Humanos** (troque no canto superior direito).
+Perfis do backoffice: Administrador, Atendimento, Produção, Financeiro, **Contabilidade**, **Recursos Humanos** e **Orçamentista** (troque no canto superior direito).
 
 ---
 
@@ -122,7 +123,7 @@ printflow/
 | `/login` · `/minha-conta` | `/admin/producao` · `/admin/financeiro` · `/admin/contas-a-pagar` |
 | `/meus-pedidos` · `/meus-pedidos/:id` | `/admin/contas-a-receber` · `/admin/fluxo-de-caixa` · `/admin/relatorios` · `/admin/usuarios` · `/admin/configuracoes` · `/admin/auditoria` |
 | | **RH:** `/admin/colaboradores` · `/admin/folha` · `/admin/holerites` · `/admin/relatorios-rh` |
-| | **Produção offset:** `/admin/ops` · `/admin/ops/:id` · `/admin/estoque` · login `/admin/entrar` |
+| | **Produção offset:** `/admin/ops` · `/admin/ops/:id` · `/admin/estoque` · `/admin/orcamentos-offset` · `/admin/parametros-offset` · login `/admin/entrar` |
 | | **Contabilidade:** `/admin/lancamentos` · `/admin/razao` · `/admin/balancete` · `/admin/balanco` · `/admin/dre` · `/admin/patrimonio` · `/admin/fechamento` · `/admin/plano-de-contas` |
 
 ---
@@ -239,6 +240,30 @@ node tests/op-report.cjs docs/testes-op-offset
 ```
 
 Resultado e evidências (capturas, PDF da OP, CSV, `resultados.json`) em `docs/testes-op-offset/RESULTADO.md`.
+
+---
+
+## Offset restrito ao atendimento via WhatsApp
+
+Código em `src/lib/offsetQuote.ts`, `src/components/admin/OffsetQuoteModal.tsx`, `OffsetQuotePanel.tsx` e `src/pages/admin/offset/`.
+
+- **Canal e tipo de produção no produto:** `site_publico`, `whatsapp_interno` ou `ambos`; tipo Digital, Offset, Grande formato, Acabamento ou Personalizado. Produto Offset nasce como `whatsapp_interno`. Só o Administrador muda canal e tipo.
+- **Loja pública:** produtos `whatsapp_interno` não aparecem na home, nas categorias (categoria só com Offset some), na busca, no rodapé nem por URL direta. O carrinho oculta e avisa sobre itens adulterados, e o checkout recusa o pedido.
+- **Orçamento Offset na conversa:** botão *Orçamento Offset* no WhatsApp com dados técnicos (produto técnico, material, formato, cores, montagem, máquina, acabamentos, prazo e margem) e memória de cálculo (tiragem, acerto, chapas, horas de máquina, custos, margem, preço final e unitário). Preço = custo ÷ (1 − margem); abaixo da margem mínima, só Orçamentista ou Administrador.
+- **Fluxo:** Rascunho → Enviado (o resumo vai para a conversa sem custo, margem, máquina ou chapas) → Aprovado (registro de como o cliente aprovou) → Convertido em pedido, com conta a receber e lançamento contábil. Recusa com motivo. Cada revisão tem motivo e exige novo envio e nova aprovação.
+- **OP:** a OP de produto Offset só nasce de orçamento aprovado e convertido. Ela herda os dados técnicos da revisão aprovada e guarda vínculo com orçamento, pedido e conversa.
+- **Mensagens por status da OP:** cada avanço gera nota interna na conversa. O cliente recebe mensagem só nos status com template ativo (liberada, impressão, acabamento, pronta e concluída), sem número da OP nem dados internos. Os templates ficam em *Parâmetros do Offset*.
+- **Perfis:** Atendimento cria e envia orçamentos e converte em pedido. **Orçamentista** (perfil novo) configura custos, margens, validade e templates. Produção atualiza a OP. Financeiro e Contabilidade consultam preço e custos. O cliente não acessa o módulo.
+
+### Roteiro de testes da seção 25
+
+```bash
+npm run build && npx vite preview --port 4173 &
+node tests/offset-whatsapp.e2e.cjs docs/testes-offset-whatsapp/evidencias
+node tests/offset-report.cjs docs/testes-offset-whatsapp
+```
+
+Resultado em `docs/testes-offset-whatsapp/RESULTADO.md`.
 
 ---
 

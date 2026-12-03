@@ -5,6 +5,7 @@ import { useStore } from '../../store/StoreContext';
 import { ProductCard } from '../../components/ProductCard';
 import { Breadcrumbs, Button, EmptyState, Select } from '../../components/ui';
 import { startingPrice } from '../../lib/pricing';
+import { isPublic, publicCategories } from '../../lib/offsetQuote';
 import { cls } from '../../lib/format';
 
 export default function Products() {
@@ -19,11 +20,11 @@ export default function Products() {
     else n.delete(k);
     setParams(n, { replace: true });
   };
-  const category = db.categories.find((c) => c.id === cat);
+  const category = publicCategories(db).find((c) => c.id === cat);
 
   const list = useMemo(() => {
     const term = q.toLowerCase();
-    const l = db.products.filter((p) => p.active && (!cat || p.categoryId === cat) && (!term || `${p.name} ${p.shortDescription}`.toLowerCase().includes(term)));
+    const l = db.products.filter((p) => isPublic(p) && (!cat || p.categoryId === cat) && (!term || `${p.name} ${p.shortDescription}`.toLowerCase().includes(term)));
     if (sort === 'menor') l.sort((a, b) => startingPrice(a, db.settings) - startingPrice(b, db.settings));
     if (sort === 'maior') l.sort((a, b) => startingPrice(b, db.settings) - startingPrice(a, db.settings));
     if (sort === 'relevancia') l.sort((a, b) => a.displayOrder - b.displayOrder);
@@ -42,7 +43,7 @@ export default function Products() {
           <button onClick={() => set('categoria', '')} className={cls('shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition', !cat ? 'bg-royal-600 text-white' : 'bg-white text-ink-soft ring-1 ring-slate-200 hover:text-ink')}>
             Todos
           </button>
-          {db.categories.map((c) => (
+          {publicCategories(db).map((c) => (
             <button key={c.id} onClick={() => set('categoria', c.id)} className={cls('shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition', cat === c.id ? 'bg-royal-600 text-white' : 'bg-white text-ink-soft ring-1 ring-slate-200 hover:text-ink')}>
               {c.name}
             </button>

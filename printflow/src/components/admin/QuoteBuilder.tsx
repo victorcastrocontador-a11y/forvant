@@ -21,7 +21,8 @@ interface Props {
 export function QuoteBuilder({ open, onClose, preset, conversationId, sendLabel, onCreated }: Props) {
   const { db, api } = useStore();
   const toast = useToast();
-  const active = db.products.filter((p) => p.active);
+  // Offset tem fluxo próprio (Orçamento Offset na conversa).
+  const active = db.products.filter((p) => p.active && p.productionType !== 'Offset');
   const [productId, setProductId] = useState(active[0]?.id ?? '');
   const product = db.products.find((p) => p.id === productId);
   const [config, setConfig] = useState<ItemConfig | null>(product ? defaultConfig(product) : null);

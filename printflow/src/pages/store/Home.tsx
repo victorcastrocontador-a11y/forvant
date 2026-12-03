@@ -4,6 +4,7 @@ import { useStore } from '../../store/StoreContext';
 import { ProductArt } from '../../components/ProductArt';
 import { ProductCard } from '../../components/ProductCard';
 import { cls } from '../../lib/format';
+import { isPublic, publicCategories } from '../../lib/offsetQuote';
 import { useToast } from '../../components/Toast';
 
 const catBg: Record<string, string> = {
@@ -18,7 +19,7 @@ const catBg: Record<string, string> = {
 export default function Home() {
   const { db } = useStore();
   const toast = useToast();
-  const featured = db.products.filter((p) => p.active && p.featured).slice(0, 4);
+  const featured = db.products.filter((p) => isPublic(p) && p.featured).slice(0, 4);
 
   return (
     <div>
@@ -82,7 +83,7 @@ export default function Home() {
           <Link to="/categorias" className="hidden text-sm font-semibold text-royal-600 hover:underline sm:block">Ver todas →</Link>
         </div>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          {db.categories.map((c, i) => (
+          {publicCategories(db).map((c, i) => (
             <Link key={c.id} to={`/produtos?categoria=${c.id}`} className={cls('group overflow-hidden rounded-2xl bg-gradient-to-br p-1 transition hover:-translate-y-1 hover:shadow-lift', catBg[c.color])}>
               <div className="aspect-[13/9] overflow-hidden rounded-xl">
                 <ProductArt kind={c.art} variant={i} className="transition duration-500 group-hover:scale-110" />

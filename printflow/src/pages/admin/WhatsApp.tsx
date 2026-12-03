@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CheckCheck, FileText, MessageCircle, Paperclip, Phone, Search, Send, ShoppingBag, Smile, Wand2, Zap, Activity } from 'lucide-react';
+import { ArrowLeft, CheckCheck, Factory, FileText, MessageCircle, Paperclip, Phone, Search, Send, ShoppingBag, Smile, Wand2, Zap, Activity } from 'lucide-react';
 import type { ConversationStatus } from '../../types';
-import { effectiveStatus, useStore } from '../../store/StoreContext';
+import { effectiveStatus, OFFSET_PERM, useCurrentUser, useStore } from '../../store/StoreContext';
 import { Avatar, Button, EmptyState, IconButton, Tabs } from '../../components/ui';
 import { StatusBadge } from '../../components/StatusBadge';
 import { QuoteBuilder } from '../../components/admin/QuoteBuilder';
 import { OrderDrawer } from '../../components/admin/OrderDrawer';
+import { OffsetQuoteModal } from '../../components/admin/OffsetQuoteModal';
+import { OffsetQuotePanel } from '../../components/admin/OffsetQuotePanel';
 import { useToast } from '../../components/Toast';
 import { cls, fmtDate, fmtTime, money, paymentLabel } from '../../lib/format';
 
@@ -29,6 +31,9 @@ export default function WhatsApp() {
   const [builder, setBuilder] = useState<null | 'quote' | 'order'>(null);
   const [drawer, setDrawer] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
+  const [offsetNew, setOffsetNew] = useState(false);
+  const [offsetOpen, setOffsetOpen] = useState<string | null>(null);
+  const user = useCurrentUser();
   const selectedId = params.get('c');
   const conv = db.conversations.find((c) => c.id === selectedId);
   const endRef = useRef<HTMLDivElement>(null);
@@ -50,6 +55,7 @@ export default function WhatsApp() {
   const order = conv?.orderId ? db.orders.find((o) => o.id === conv.orderId) : undefined;
   const customer = conv?.customerId ? db.customers.find((c) => c.id === conv.customerId) : undefined;
   const history = customer ? db.orders.filter((o) => o.customerId === customer.id) : [];
+  const offsetQuotes = conv ? db.offsetQuotes.filter((q) => q.conversationId === conv.id) : [];
 
   const simulateReply = (convId: string) => {
     setTyping(true);
@@ -155,7 +161,11 @@ export default function WhatsApp() {
                       <div className={cls('max-w-[82%] rounded-2xl px-3.5 py-2 text-sm shadow-sm sm:max-w-[70%]', m.from === 'atendente' ? 'rounded-tr-sm bg-[#D9FDD3]' : 'rounded-tl-sm bg-white')}>
                         {m.quote && (
                           <div className="mb-2 overflow-hidden rounded-xl border border-emerald-200 bg-white">
-                            <div className="flex items-center gap-2 bg-gradient-to-r from-royal-600 to-grape-600 px-3 py-2 text-xs font-bold text-white"><FileText className="h-3.5 w-3.5" /> Orçamento PrintFlow</div>
+                            {m.quote.offsetQuoteId ? (
+                              <button type="button" onClick={() => setOffsetOpen(m.quote!.offsetQuoteId!)} className="flex w-full items-center gap-2 bg-gradient-to-r from-royal-600 to-grape-600 px-3 py-2 text-left text-xs font-bold text-white" title="Abrir ficha interna do orçamento"><FileText className="h-3.5 w-3.5" /> {m.quote.title ?? 'Orçamento PrintFlow'}</button>
+                            ) : (
+                              <div className="flex items-center gap-2 bg-gradient-to-r from-royal-600 to-grape-600 px-3 py-2 text-xs font-bold text-white"><FileText className="h-3.5 w-3.5" /> Orçamento PrintFlow</div>
+                            )}
                             <div className="p-3">
                               <p className="font-bold">{m.quote.productName}</p>
                               <ul className="mt-1 text-xs text-ink-soft">{m.quote.summary.map((s) => <li key={s}>• {s}</li>)}</ul>
@@ -167,7 +177,7 @@ export default function WhatsApp() {
                           </div>
                         )}
                         <p className="whitespace-pre-line">{m.text}</p>
-                        <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-ink-muted">{fmtTime(m.at)} {m.from === 'atendente' && <CheckCheck className="h-3 w-3 text-sky-500" />}</p>
+                        <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-ink-muted">{m.auto && <span className="mr-1 rounded bg-white/70 px-1 font-semibold text-emerald-700">automática</span>}{fmtTime(m.at)} {m.from === 'atendente' && <CheckCheck className="h-3 w-3 text-sky-500" />}</p>
                       </div>
                     </div>
                   ),
@@ -178,6 +188,12 @@ export default function WhatsApp() {
 
               <div className="flex flex-wrap gap-2 border-t border-slate-200 bg-white px-4 py-2">
                 <Button size="sm" icon={FileText} onClick={() => setBuilder('quote')}>Criar orçamento</Button>
+                {OFFSET_PERM.quote(user.role) && <Button size="sm" variant="outline" icon={Factory} onClick={() => setOffsetNew(true)}>Orçamento Offset</Button>}
+                {offsetQuotes.map((oq) => (
+                  <button key={oq.id} onClick={() => setOffsetOpen(oq.id)} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-grape-50 px-2.5 text-xs font-semibold text-grape-700 ring-1 ring-grape-100 hover:bg-grape-100" aria-label={`Abrir ${oq.number}`}>
+                    {oq.number.replace(/^ORC-OFF-\d{4}-/, 'OFF ')} · {oq.status}
+                  </button>
+                ))}
                 <Button size="sm" variant="gradient" icon={Wand2} onClick={transform}>Transformar em pedido</Button>
                 {order && <Button size="sm" variant="outline" icon={ShoppingBag} onClick={() => setDrawer(order.id)}>#{order.number}</Button>}
                 {order && (
@@ -286,6 +302,8 @@ export default function WhatsApp() {
         />
       )}
       <OrderDrawer orderId={drawer} onClose={() => setDrawer(null)} />
+      {conv && <OffsetQuoteModal open={offsetNew} onClose={() => setOffsetNew(false)} conversationId={conv.id} onSaved={(q) => setOffsetOpen(q.id)} />}
+      <OffsetQuotePanel quoteId={offsetOpen} onClose={() => setOffsetOpen(null)} />
     </div>
   );
 }

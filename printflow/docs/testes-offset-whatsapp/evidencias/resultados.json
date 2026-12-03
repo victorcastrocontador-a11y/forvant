@@ -1,0 +1,191 @@
+{
+  "executedAt": "2026-12-03T01:43:23.451Z",
+  "baseUrl": "http://localhost:4173",
+  "results": [
+    {
+      "id": "OFW-01",
+      "title": "Produtos Offset não aparecem no site público",
+      "role": "cliente",
+      "at": "2026-12-03T01:42:26.961Z",
+      "result": "Aprovado",
+      "observed": "Nenhum produto Offset (Cartela Blister Rodel 7 mm Export, Folheto institucional offset) apareceu na home, em Categorias, na lista, no filtro da categoria, nas buscas \"cartela\"/\"offset\" (sem resultados) ou no rodapé. A categoria \"Embalagens e cartelas\", que só tem Offset, sumiu da loja. A URL direta /produto/cartela-blister mostra \"não encontrado\", sem configurador.",
+      "evidence": [
+        "OFW-01-home.jpg",
+        "OFW-01-busca-cartela.jpg",
+        "OFW-01-url-direta.jpg"
+      ]
+    },
+    {
+      "id": "OFW-02",
+      "title": "Produtos Offset não aparecem no carrinho nem passam no checkout",
+      "role": "cliente",
+      "at": "2026-12-03T01:42:32.204Z",
+      "result": "Aprovado",
+      "observed": "Com um item Offset gravado à força no carrinho, a página do carrinho não o lista e avisa que ele não está disponível online. No checkout, \"Finalizar pedido\" foi recusado pela validação do servidor simulado: \"Cartela Blister Rodel 7 mm Export não está disponível para compra no site. Fale com o atendimento pelo WhatsApp.\". Nenhum pedido foi criado (20 pedidos).",
+      "evidence": [
+        "OFW-02-carrinho.jpg",
+        "OFW-02-checkout-recusado.jpg"
+      ]
+    },
+    {
+      "id": "OFW-03",
+      "title": "Atendente inicia o Orçamento Offset dentro da conversa",
+      "role": "atendimento",
+      "at": "2026-12-03T01:42:36.522Z",
+      "result": "Aprovado",
+      "observed": "Na conversa com Thiago Rezende, o botão \"Orçamento Offset\" abriu o formulário só com produtos técnicos (Cartela Blister Rodel 7 mm Export, Folheto institucional offset). Montagem de 40 peças (\"não cabe na folha\") e margem de 10% (\"abaixo do mínimo de 15%: somente Orçamentista ou Administrador\") foram bloqueadas. Com 5.000 un, a memória mostrou tiragem 417, acerto +73, 6 chapas e preço 1566,72, sem o custo detalhado (restrito). ORC-OFF-2026-0004 foi salvo como rascunho.",
+      "evidence": [
+        "OFW-03-validacao.jpg",
+        "OFW-03-memoria-calculo.jpg"
+      ]
+    },
+    {
+      "id": "OFW-04",
+      "title": "Orçamento vinculado ao cliente e à conversa",
+      "role": "atendimento",
+      "at": "2026-12-03T01:42:39.370Z",
+      "result": "Aprovado",
+      "observed": "ORC-OFF-2026-0004 guarda conversa (w6), cliente Thiago Rezende (cadastrado a partir do contato, (11) 98000-2011), telefone, atendente (Mariana Lopes (Atendimento)), produto técnico, material, formato, cores, máquina, tiragem, chapas, acabamento, prazo, custo, margem, preço e revisão. A conversa ganhou a nota interna, e a ficha abre pela lista \"Orçamentos Offset\".",
+      "evidence": [
+        "OFW-04-ficha.jpg"
+      ]
+    },
+    {
+      "id": "OFW-05",
+      "title": "Resumo enviado pelo WhatsApp (sem dados internos)",
+      "role": "atendimento",
+      "at": "2026-12-03T01:42:40.784Z",
+      "result": "Aprovado",
+      "observed": "O resumo foi para a conversa como mensagem do atendente: Quantidade: 5.000 un; Material: Triplex 320 g/m²; Formato: 5,5 x 16,5 cm; Cores: 3 x 3; Acabamento: Corte e vinco; Valor unitário: R$ 0,3133 · revisão 1; Validade: 10/12/2026; total 1566,72; prazo 8 dias úteis. Nenhum dado interno (custo, margem, máquina, chapas, tiragem, número de OP) foi enviado. Status: Enviado.",
+      "evidence": [
+        "OFW-05-resumo-na-conversa.jpg"
+      ]
+    },
+    {
+      "id": "OFW-06",
+      "title": "Revisão do orçamento e aprovação do cliente",
+      "role": "atendimento",
+      "at": "2026-12-03T01:42:43.072Z",
+      "result": "Aprovado",
+      "observed": "A revisão exige motivo. A rev. 2 (10.000 un, tiragem 834, 2419,89) voltou o orçamento para Rascunho, e a aprovação só ficou disponível depois do reenvio. Aprovação registrada na rev. 2 por Mariana Lopes (Atendimento): \"Cliente respondeu \"aprovado\" às 10h12\". A rev. 1 continua no histórico.",
+      "evidence": [
+        "OFW-06-aprovado.jpg"
+      ]
+    },
+    {
+      "id": "OFW-07",
+      "title": "Orçamento aprovado vira pedido (sem duplicar)",
+      "role": "atendimento",
+      "at": "2026-12-03T01:42:47.538Z",
+      "result": "Aprovado",
+      "observed": "Pedido PV-001048 criado (canal WhatsApp, Aguardando pagamento, boleto, total 2419,89 = preço da rev. 2, 10.000 un), vinculado ao orçamento e à conversa. Dois cliques em \"Confirmar pedido\" geraram 1 pedido.",
+      "evidence": [
+        "OFW-07-pedido.jpg"
+      ]
+    },
+    {
+      "id": "OFW-08",
+      "title": "Pedido gera OP Offset com vínculo a orçamento, pedido e conversa",
+      "role": "atendimento",
+      "at": "2026-12-03T01:42:50.752Z",
+      "result": "Aprovado",
+      "observed": "OP-2026-0003 gerada da ficha do orçamento, com os dados técnicos da revisão aprovada (10.000 un, tiragem 834, 6 chapas, faca FACA-TR-12, arte rev. A). Histórico: \"OP criada a partir do pedido PV-001048 · orçamento ORC-OFF-2026-0004 rev. 2 · conversa WhatsApp\". A tela da OP mostra o pedido, o orçamento e o link da conversa.",
+      "evidence": [
+        "OFW-08-gerar-op.jpg",
+        "OFW-08-op-vinculos.jpg"
+      ]
+    },
+    {
+      "id": "OFW-09",
+      "title": "Produção atualiza a OP sem expor o backoffice ao cliente",
+      "role": "producao",
+      "at": "2026-12-03T01:42:54.422Z",
+      "result": "Aprovado",
+      "observed": "A Produção aprovou a arte e avançou a OP-2026-0003 até \"Pré-impressão\" pela tela da OP. O pedido acompanhou (Em produção). Um navegador sem sessão que abre o link da OP cai no login do backoffice.",
+      "evidence": [
+        "OFW-09-cliente-sem-acesso.jpg"
+      ]
+    },
+    {
+      "id": "OFW-10",
+      "title": "Cliente recebe só mensagens e status autorizados",
+      "role": "atendimento",
+      "at": "2026-12-03T01:43:02.418Z",
+      "result": "Aprovado",
+      "observed": "A conversa recebeu 7 notas internas (uma por status: Rascunho, Aguardando planejamento, Aguardando arte, Arte recebida, Arte aprovada, Liberada para produção, Pré-impressão) e 1 mensagem ao cliente, só no status com template ativo: \"Olá, Thiago! Seu pedido PV-001048 foi liberado para produção. Previsão: 15/12/2026.\". \"Pré-impressão\" e os status anteriores ficaram só como nota interna. A mensagem ao cliente não leva número de OP, custos nem dados técnicos.",
+      "evidence": [
+        "OFW-10-conversa.jpg"
+      ]
+    },
+    {
+      "id": "OFW-11",
+      "title": "Financeiro recebe o pedido e o valor final normalmente",
+      "role": "financeiro",
+      "at": "2026-12-03T01:43:03.340Z",
+      "result": "Aprovado",
+      "observed": "CR-0019 de 2419,89 (boleto, vencimento 05/12/2026) aparece em Contas a receber. O Financeiro consulta a ficha com custo estimado e margem, sem botões de alteração.",
+      "evidence": [
+        "OFW-11-contas-a-receber.jpg",
+        "OFW-11-ficha-financeiro.jpg"
+      ]
+    },
+    {
+      "id": "OFW-12",
+      "title": "Contabilidade recebe os lançamentos conforme as regras",
+      "role": "contador",
+      "at": "2026-12-03T01:43:05.254Z",
+      "result": "Aprovado",
+      "observed": "A conversão gerou 1 lançamento(s) de venda vinculado(s) ao pedido (215): débito 2419,89 = crédito 2419,89 nas contas 1.1.2.01, 4.1.01. Nenhum lançamento desequilibrado no diário (215 lançamentos).",
+      "evidence": [
+        "OFW-12-lancamentos.jpg"
+      ]
+    },
+    {
+      "id": "OFW-13",
+      "title": "OP Offset bloqueada sem orçamento aprovado",
+      "role": "admin",
+      "at": "2026-12-03T01:43:06.144Z",
+      "result": "Aprovado",
+      "observed": "Um pedido Offset sem orçamento de origem (PV-009001, criado à força) teve a OP recusada: \"OP Offset só pode ser gerada a partir de um orçamento Offset aprovado e convertido em pedido (atendimento via WhatsApp).\". O orçamento comum do WhatsApp não lista produtos Offset, que seguem só pelo \"Orçamento Offset\".",
+      "evidence": [
+        "OFW-13-bloqueio.jpg"
+      ]
+    },
+    {
+      "id": "OFW-14",
+      "title": "Permissões por perfil (25.6)",
+      "role": "—",
+      "at": "2026-12-03T01:43:10.033Z",
+      "result": "Aprovado",
+      "observed": "Produção: sem acesso a orçamentos Offset. Atendimento: cria orçamento, sem acesso a parâmetros. Atendimento: canal de venda bloqueado. Orçamentista: alterou chapa (R$ 40) e margem mínima (18%), com auditoria. Orçamentista e Financeiro: sem acesso ao WhatsApp. Administrador: novo produto Offset nasce como \"WhatsApp interno\".",
+      "evidence": [
+        "OFW-14-parametros-orcamentista.jpg",
+        "OFW-14-produto-offset-canal.jpg"
+      ]
+    },
+    {
+      "id": "OFW-15",
+      "title": "Template desativado não avisa o cliente",
+      "role": "orcamentista",
+      "at": "2026-12-03T01:43:16.915Z",
+      "result": "Aprovado",
+      "observed": "Com o template \"Impressão\" vazio, a OP-2026-0003 entrou em impressão: a conversa ganhou só a nota interna, sem mensagem ao cliente. As mensagens seguem os templates definidos pelo Orçamentista/Administrador.",
+      "evidence": [
+        "OFW-15-impressao.jpg"
+      ]
+    },
+    {
+      "id": "OFW-16",
+      "title": "Atendimento no celular (390 px)",
+      "role": "atendimento",
+      "at": "2026-12-03T01:43:21.386Z",
+      "result": "Aprovado",
+      "observed": "Em 390 px, a conversa da Cartagel abre a ficha do ORC-OFF-2026-0003 e o formulário de novo orçamento sem rolagem horizontal (scrollWidth 390 e 390).",
+      "evidence": [
+        "OFW-16-ficha-celular.jpg",
+        "OFW-16-formulario-celular.jpg"
+      ]
+    }
+  ],
+  "pageErrors": []
+}

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ImagePlus, Plus, Trash2 } from 'lucide-react';
 import type { OptionGroup, PriceLine, PriceMode, Product, QuantityMode } from '../../types';
-import { useStore } from '../../store/StoreContext';
+import { OFFSET_PERM, useCurrentUser, useStore } from '../../store/StoreContext';
+import { CHANNEL_LABEL } from '../../lib/offsetQuote';
 import { Button, Field, IconButton, Input, Select, Tabs, Textarea, Toggle } from '../ui';
 import { ProductArt } from '../ProductArt';
 import { useToast } from '../Toast';
@@ -88,6 +89,7 @@ export function GroupsEditor({ p, onChange }: { p: Product; onChange: (p: Produc
 
 export function ProductForm({ value, onChange, errors }: { value: Product; onChange: (p: Product) => void; errors: Record<string, string> }) {
   const { db } = useStore();
+  const user = useCurrentUser();
   const toast = useToast();
   const [tab, setTab] = useState<'info' | 'preco' | 'opcoes'>('info');
   const p = value;
@@ -126,6 +128,16 @@ export function ProductForm({ value, onChange, errors }: { value: Product; onCha
               <Field label="Categoria" required>
                 <Select value={p.categoryId} onChange={(e) => set('categoryId', e.target.value)}>
                   {db.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Canal de venda" hint={OFFSET_PERM.channels(user.role) ? (p.productionType === 'Offset' && p.channel !== 'whatsapp_interno' ? 'Atenção: Offset é orçado no atendimento; o padrão é WhatsApp interno.' : p.channel === 'whatsapp_interno' ? 'Não aparece na loja, busca, carrinho nem checkout.' : undefined) : 'Somente o Administrador altera o canal.'}>
+                <Select aria-label="Canal de venda" value={p.channel} disabled={!OFFSET_PERM.channels(user.role)} onChange={(e) => set('channel', e.target.value as Product['channel'])}>
+                  {(Object.keys(CHANNEL_LABEL) as Product['channel'][]).map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>)}
+                </Select>
+              </Field>
+              <Field label="Tipo de produção">
+                <Select aria-label="Tipo de produção" value={p.productionType} disabled={!OFFSET_PERM.channels(user.role)} onChange={(e) => { const t = e.target.value as Product['productionType']; onChange({ ...p, productionType: t, channel: t === 'Offset' && !p.id ? 'whatsapp_interno' : p.channel }); }}>
+                  {(['Digital', 'Offset', 'Grande formato', 'Acabamento', 'Personalizado'] as const).map((t) => <option key={t}>{t}</option>)}
                 </Select>
               </Field>
               <Field label="Prazo de produção (dias úteis)" required error={errors.productionDays}><Input type="number" value={p.productionDays} onChange={(e) => set('productionDays', Number(e.target.value))} /></Field>

@@ -6,7 +6,7 @@ import { useToast } from '../Toast';
 import { buildOp, calcOffset, defaultsFor, FIELD_LABEL, pv, validateOp, type NewOpInput } from '../../lib/production';
 import { cls } from '../../lib/format';
 
-const FINISHINGS = ['Corte e vinco', 'Corte reto', 'Laminação', 'Verniz UV', 'Dobra', 'Colagem'];
+export const FINISHINGS = ['Corte e vinco', 'Corte reto', 'Laminação', 'Verniz UV', 'Dobra', 'Colagem'];
 
 /** OP-001/OP-003: gera a OP a partir de pedido aprovado, com validação por campo e sem perder o que foi digitado. */
 export function OpCreateModal({ open, onClose, orderId, onCreated }: { open: boolean; onClose: () => void; orderId?: string; onCreated?: (id: string) => void }) {

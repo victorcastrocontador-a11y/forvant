@@ -1,7 +1,7 @@
 // Tipos de domínio da demo PrintFlow.
 // Em produção estes tipos seriam compartilhados com o backend (ex.: gerados a partir do schema do banco/OpenAPI).
 
-export type Role = 'admin' | 'atendimento' | 'producao' | 'financeiro' | 'contador' | 'rh';
+export type Role = 'admin' | 'atendimento' | 'producao' | 'financeiro' | 'contador' | 'rh' | 'orcamentista';
 
 export type CommercialStatus =
   | 'Orçamento'
@@ -109,9 +109,16 @@ export interface OffsetSpec {
   setupSheetsPerPlate: number;
 }
 
+/** Canal de venda (seção 25.5). */
+export type ProductChannel = 'site_publico' | 'whatsapp_interno' | 'ambos';
+export type ProductionType = 'Digital' | 'Offset' | 'Grande formato' | 'Acabamento' | 'Personalizado';
+
 export interface Product {
   id: string;
   offset?: OffsetSpec;
+  /** site_publico: loja e checkout · whatsapp_interno: só atendimento · ambos. */
+  channel: ProductChannel;
+  productionType: ProductionType;
   /** Identificador público usado na URL. */
   slug: string;
   /** Nome do gabarito para download (simulado). */
@@ -232,6 +239,8 @@ export interface Order {
   history: HistoryEntry[];
   notes: string;
   conversationId?: string;
+  /** Orçamento Offset de origem (seção 25). */
+  offsetQuoteId?: string;
 }
 
 export interface Customer {
@@ -253,7 +262,9 @@ export interface ChatMessage {
   from: 'cliente' | 'atendente' | 'sistema';
   text: string;
   at: string;
-  quote?: { productName: string; summary: string[]; total: number; days: number; orderId?: string };
+  quote?: { productName: string; summary: string[]; total: number; days: number; orderId?: string; offsetQuoteId?: string; title?: string };
+  /** Mensagem automática gerada por avanço de OP. */
+  auto?: { opId: string; status: string };
 }
 
 export type ConversationStatus = 'Aberta' | 'Aguardando cliente' | 'Resolvida';
@@ -837,6 +848,78 @@ export interface ProductionOrder {
   createdBy: string;
   origin: string;
   simulated?: boolean;
+  offsetQuoteId?: string;
+  conversationId?: string;
+  /** Último status já comunicado (evita mensagens duplicadas). */
+  notifiedStatus?: string;
+}
+
+/* ---------------- Orçamento Offset (seção 25) ---------------- */
+
+export type OffsetQuoteStatus = 'Rascunho' | 'Enviado' | 'Aprovado' | 'Recusado' | 'Convertido' | 'Cancelado';
+
+export interface OffsetQuoteInput {
+  productId: string;
+  quantity: number;
+  materialId: string;
+  sheetW: number;
+  sheetH: number;
+  openW: number;
+  openH: number;
+  colorsFront: number;
+  colorsBack: number;
+  impositions: number;
+  machineId: string;
+  finishing: string[];
+  productionDays: number;
+  marginPct: number;
+  notes: string;
+}
+
+export interface OffsetQuoteCalc {
+  sheets: number;
+  spoilageSheets: number;
+  plates: number;
+  hours: number;
+  material: number;
+  platesCost: number;
+  machine: number;
+  finishing: number;
+  cost: number;
+  price: number;
+  unitPrice: number;
+  marginValue: number;
+}
+
+export interface OffsetQuoteRevision {
+  rev: number;
+  at: string;
+  by: string;
+  input: OffsetQuoteInput;
+  calc: OffsetQuoteCalc;
+  reason?: string;
+  sentAt?: string;
+  sentBy?: string;
+}
+
+export interface OffsetQuote {
+  id: string;
+  number: string;
+  conversationId: string;
+  customerId: string;
+  customerName: string;
+  phone: string;
+  attendant: string;
+  productId: string;
+  productName: string;
+  status: OffsetQuoteStatus;
+  revisions: OffsetQuoteRevision[];
+  validUntil: string;
+  approval?: { at: string; by: string; rev: number; note: string };
+  refusal?: { at: string; by: string; reason: string };
+  orderId?: string;
+  createdAt: string;
+  history: { at: string; by: string; text: string }[];
 }
 
 export interface DbState {
@@ -875,7 +958,20 @@ export interface DbState {
   materials: Material[];
   stockMoves: StockMove[];
   productionOrders: ProductionOrder[];
-  opConfig: { platePrice: number; dieCutPerThousand: number; requireMachineAt: 'liberacao' | 'impressao'; lossTolerancePct: number };
+  opConfig: {
+    platePrice: number;
+    dieCutPerThousand: number;
+    requireMachineAt: 'liberacao' | 'impressao';
+    lossTolerancePct: number;
+    /** Orçamento Offset: margem sobre o preço de venda. */
+    defaultMarginPct: number;
+    minMarginPct: number;
+    quoteValidityDays: number;
+    /** Mensagens ao cliente por status da OP (somente os status listados são comunicados). */
+    notifyClient: boolean;
+    clientTemplates: Partial<Record<OpStatus, string>>;
+  };
+  offsetQuotes: OffsetQuote[];
   /** Idempotência: ids de requisições já processadas (evita clique duplicado). */
   processedRequests: string[];
 }

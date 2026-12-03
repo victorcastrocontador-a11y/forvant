@@ -51,6 +51,8 @@ function OpView({ op, tab, setTab }: { op: ProductionOrder; tab: TabId; setTab: 
           <h1 className="flex flex-wrap items-center gap-3 text-2xl font-extrabold tracking-tight">{op.number} <OpStatusBadge s={op.status} />{isLate(op) && <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-600">ATRASADA</span>}{op.simulated && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px]">massa de teste</span>}</h1>
           <p className="mt-1 text-sm text-ink-soft">
             {order ? <Link to={`/admin/pedidos?id=${order.id}`} className="font-semibold text-royal-600">{pv(op.orderNumber)}</Link> : pv(op.orderNumber)} · {op.customerName} · {op.productName} · {op.quantity.toLocaleString('pt-BR')} un · prazo {fmtDate(op.dueDate)} · origem: {op.origin}
+            {op.offsetQuoteId && (() => { const oq = db.offsetQuotes.find((x) => x.id === op.offsetQuoteId); return oq ? <> · <Link to={`/admin/orcamentos-offset?id=${oq.id}`} className="font-semibold text-grape-700">{oq.number}</Link></> : null; })()}
+            {op.conversationId && <> · <Link to={`/admin/whatsapp?c=${op.conversationId}`} className="font-semibold text-emerald-600">conversa WhatsApp</Link></>}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

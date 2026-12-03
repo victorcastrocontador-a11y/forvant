@@ -19,6 +19,11 @@ const map: Record<string, keyof typeof tone> = {
   Atrasado: 'red',
   Cancelado: 'gray',
   Reembolsado: 'purple',
+  // orçamento offset
+  Rascunho: 'gray',
+  Aprovado: 'green',
+  Recusado: 'red',
+  Convertido: 'purple',
   // comercial
   Orçamento: 'cyan',
   'Aguardando aprovação': 'purple',

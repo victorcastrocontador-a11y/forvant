@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { useStore } from '../../store/StoreContext';
 import { ProductArt } from '../../components/ProductArt';
+import { isPublic, publicCategories } from '../../lib/offsetQuote';
 import { Breadcrumbs } from '../../components/ui';
 
 export default function Categories() {
@@ -12,8 +13,8 @@ export default function Categories() {
       <h1 className="text-3xl font-extrabold tracking-tight">Categorias</h1>
       <p className="mt-1 text-ink-soft">Encontre o material ideal para cada momento do seu negócio.</p>
       <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        {db.categories.map((c, i) => {
-          const count = db.products.filter((p) => p.categoryId === c.id && p.active).length;
+        {publicCategories(db).map((c, i) => {
+          const count = db.products.filter((p) => p.categoryId === c.id && isPublic(p)).length;
           return (
             <Link key={c.id} to={`/produtos?categoria=${c.id}`} className="group overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-soft transition hover:-translate-y-1 hover:shadow-lift">
               <div className="aspect-[13/9] overflow-hidden">

@@ -94,6 +94,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
               <div><p className="text-xs text-ink-muted">Prazo estimado</p><p className="font-semibold">{fmtDate(o.dueDate)}</p></div>
               <div><p className="text-xs text-ink-muted">Entrega</p><p className="font-semibold">{o.delivery.label}</p></div>
               <div><p className="text-xs text-ink-muted">Canal</p><ChannelBadge channel={o.channel} /></div>
+              {o.offsetQuoteId && <div><p className="text-xs text-ink-muted">Orçamento Offset</p><Link to={`/admin/orcamentos-offset?id=${o.offsetQuoteId}`} className="font-semibold text-grape-700">{db.offsetQuotes.find((x) => x.id === o.offsetQuoteId)?.number}</Link></div>}
               {o.conversationId && <div><p className="text-xs text-ink-muted">Conversa</p><Link to={`/admin/whatsapp?c=${o.conversationId}`} className="flex items-center gap-1 font-semibold text-emerald-600"><MessageCircle className="h-3.5 w-3.5" /> Abrir chat</Link></div>}
             </div>
           </Card>

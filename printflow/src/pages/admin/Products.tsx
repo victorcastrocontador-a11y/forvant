@@ -9,6 +9,7 @@ import { ProductForm, validateProduct } from '../../components/admin/ProductForm
 import { useToast } from '../../components/Toast';
 import { money, number, uid } from '../../lib/format';
 import { startingPrice } from '../../lib/pricing';
+import { CHANNEL_LABEL, isPublic } from '../../lib/offsetQuote';
 
 const blank = (categoryId: string): Product => ({
   id: '',
@@ -23,6 +24,8 @@ const blank = (categoryId: string): Product => ({
   art: 'card',
   active: true,
   featured: false,
+  channel: 'site_publico',
+  productionType: 'Digital',
   productionDays: 3,
   basePrice: 30,
   minQuantity: 100,
@@ -39,12 +42,13 @@ export default function Products() {
   const toast = useToast();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
+  const [channel, setChannel] = useState('');
   const [edit, setEdit] = useState<Product | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [del, setDel] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const list = useMemo(() => db.products.filter((p) => (!cat || p.categoryId === cat) && (!q || p.name.toLowerCase().includes(q.toLowerCase()))), [db.products, q, cat]);
+  const list = useMemo(() => db.products.filter((p) => (!cat || p.categoryId === cat) && (!channel || p.channel === channel) && (!q || p.name.toLowerCase().includes(q.toLowerCase()))), [db.products, q, cat, channel]);
 
   const save = () => {
     if (!edit) return;
@@ -53,16 +57,16 @@ export default function Products() {
     if (Object.keys(e).length) return toast.error('Revise os campos do produto', Object.values(e)[0]);
     setSaving(true);
     setTimeout(() => {
-      api.saveProduct({ ...edit, id: edit.id || `${edit.name.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${uid().slice(0, 4)}` });
+      try { api.saveProduct({ ...edit, id: edit.id || `${edit.name.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${uid().slice(0, 4)}` });
       toast.success('Produto salvo', 'Alterações gravadas no LocalStorage.');
+      setEdit(null); } catch (err) { toast.error('Não foi possível salvar', (err as Error).message); }
       setSaving(false);
-      setEdit(null);
     }, 400);
   };
 
   return (
     <div>
-      <PageHeader title="Produtos" subtitle={`${db.products.length} produtos · ${db.products.filter((p) => p.active).length} ativos na loja`} crumbs={[{ label: 'Produtos' }]} actions={<Button icon={Plus} onClick={() => { setErrors({}); setEdit(blank(db.categories[0].id)); }}>Novo produto</Button>} />
+      <PageHeader title="Produtos" subtitle={`${db.products.length} produtos · ${db.products.filter(isPublic).length} na loja pública · ${db.products.filter((p) => p.active && p.channel === 'whatsapp_interno').length} só no atendimento`} crumbs={[{ label: 'Produtos' }]} actions={<Button icon={Plus} onClick={() => { setErrors({}); setEdit(blank(db.categories[0].id)); }}>Novo produto</Button>} />
       <Card className="mb-4 flex flex-col gap-2 p-4 sm:flex-row">
         <label className="relative flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
@@ -71,6 +75,10 @@ export default function Products() {
         <Select value={cat} onChange={(e) => setCat(e.target.value)} className="sm:w-56" aria-label="Categoria">
           <option value="">Todas as categorias</option>
           {db.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </Select>
+        <Select value={channel} onChange={(e) => setChannel(e.target.value)} className="sm:w-48" aria-label="Canal">
+          <option value="">Todos os canais</option>
+          {Object.entries(CHANNEL_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </Select>
       </Card>
 
@@ -87,6 +95,10 @@ export default function Products() {
                   <div className="min-w-0">
                     <p className="truncate font-bold">{p.name}</p>
                     <p className="text-xs text-ink-muted">{db.categories.find((c) => c.id === p.categoryId)?.name}</p>
+                    <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-semibold">
+                      <span className={p.channel === 'whatsapp_interno' ? 'rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700' : 'rounded bg-royal-50 px-1.5 py-0.5 text-royal-700'}>{CHANNEL_LABEL[p.channel]}</span>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-ink-soft">{p.productionType}</span>
+                    </p>
                   </div>
                   <Toggle checked={p.active} onChange={(v) => { api.saveProduct({ ...p, active: v }); toast.success(v ? 'Produto ativado' : 'Produto desativado', p.name); }} />
                 </div>
@@ -96,7 +108,7 @@ export default function Products() {
                   <div className="rounded-lg bg-slate-50 p-2"><p className="text-ink-muted">Vendidos</p><p className="font-bold">{number(p.sold)}</p></div>
                 </div>
                 <div className="mt-3 flex justify-end gap-1">
-                  <Link to={`/produto/${p.id}`} target="_blank"><IconButton icon={Eye} label="Ver na loja" /></Link>
+                  {isPublic(p) && <Link to={`/produto/${p.id}`} target="_blank"><IconButton icon={Eye} label="Ver na loja" /></Link>}
                   <IconButton icon={Pencil} label="Editar" onClick={() => { setErrors({}); setEdit(structuredClone(p)); }} />
                   <IconButton icon={Trash2} label="Excluir" className="hover:text-rose-600" onClick={() => setDel(p)} />
                 </div>
