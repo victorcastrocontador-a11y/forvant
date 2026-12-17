@@ -1,28 +1,16 @@
 {
-  "name": "zapgestao",
+  "name": "forvant-atendimento",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "description": "FORVANT Atendimento — Central de Atendimento e Gestão de Conversas via WhatsApp",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --experimental-test-module-mocks --test test/*.test.js",
-    "start": "node src/server.js"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "module",
-  "dependencies": {
-    "@whiskeysockets/baileys": "^7.0.0-rc14",
-    "bcryptjs": "^3.0.3",
-    "better-sqlite3": "^13.0.3",
-    "cookie-parser": "^1.4.7",
-    "express": "^5.3.0",
-    "jsonwebtoken": "^9.0.3",
-    "pino": "^10.4.0",
-    "qrcode": "^1.5.4",
-    "socket.io": "^4.8.4"
-  },
-  "engines": {
-    "node": ">=20"
+    "dev": "pnpm --parallel -r dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @forvant/api db:migrate",
+    "db:seed": "pnpm --filter @forvant/api db:seed"
   }
 }

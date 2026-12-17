@@ -1,5 +1,12 @@
 node_modules/
 data/
+dist/
+.next/
+coverage/
+*.tsbuildinfo
 .env
 .env.*
 !.env.example
+storage/
+infra/certbot/
+dump.rdb
