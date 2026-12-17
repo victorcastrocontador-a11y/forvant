@@ -22,6 +22,8 @@ export interface AuthUser {
   sessionId: string;
   mfaVerified: boolean;
   mfaSetupRequired: boolean;
+  /** O perfil do usuário exige 2FA (configuração da organização). */
+  mfaRequired: boolean;
   mustChangePassword: boolean;
 }
 
@@ -128,6 +130,7 @@ export class SessionService {
       sessionId: s.id,
       mfaVerified: s.mfaVerified,
       mfaSetupRequired: !u.totpEnabled && mfaRoles.includes(u.role.key),
+      mfaRequired: mfaRoles.includes(u.role.key),
       mustChangePassword: u.mustChangePassword,
     };
   }

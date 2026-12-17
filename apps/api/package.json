@@ -3,17 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "node -r @swc-node/register --watch src/main.ts",
-    "dev:worker": "node -r @swc-node/register --watch src/worker.ts",
+    "dev": "node --env-file-if-exists=.env -r @swc-node/register --watch src/main.ts",
+    "dev:worker": "node --env-file-if-exists=.env -r @swc-node/register --watch src/worker.ts",
     "build": "prisma generate && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "start:worker": "node dist/worker.js",
-    "cli": "node -r @swc-node/register src/cli.ts",
+    "cli": "node --env-file-if-exists=.env -r @swc-node/register src/cli.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "node -r @swc-node/register src/cli.ts seed-dev"
+    "db:seed": "node --env-file-if-exists=.env -r @swc-node/register src/cli.ts seed-dev"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1192.0",

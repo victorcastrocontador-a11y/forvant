@@ -48,6 +48,32 @@ describe('autenticação e sessão', () => {
     await b.post('/api/v1/auth/2fa/verify').send({ code: '000000' }).expect(401);
     await b.post('/api/v1/auth/2fa/verify').send({ code: en.body.recoveryCodes[0] }).expect(200);
     await b.get('/api/v1/tickets').expect(200);
+
+    // Desativar 2FA respeita os perfis exigidos pela organização
+    await w.prisma.organization.update({ where: { id: w.orgId }, data: { settings: { mfaRequiredRoles: ['auditor'] } } });
+    await b.post('/api/v1/auth/2fa/disable').send({ password: PASSWORD }).expect(400);
+    await w.prisma.organization.update({ where: { id: w.orgId }, data: { settings: { mfaRequiredRoles: [] } } });
+    await b.post('/api/v1/auth/2fa/disable').send({ password: 'errada-123456' }).expect(401);
+    await b.post('/api/v1/auth/2fa/disable').send({ password: PASSWORD }).expect(200);
+    expect((await w.prisma.user.findUniqueOrThrow({ where: { email: 'helena@teste.dev' } })).totpEnabled).toBe(false);
+  });
+});
+
+describe('LGPD', () => {
+  it('excluir cliente anonimiza o cadastro e libera o telefone', async () => {
+    const admin = await w.agent('admin');
+    const c = await admin.post('/api/v1/contacts').send({ name: 'Titular Dados', email: 'titular@exemplo.com', notes: 'obs', phones: ['+55 11 96666-0001'], marketingOptIn: true });
+    expect(c.status).toBe(201);
+    expect(await w.prisma.contactPhone.count({ where: { e164: '+5511966660001' } })).toBe(1);
+    await (await w.agent('lucas')).delete(`/api/v1/contacts/${c.body.id}`).expect(403);
+    await admin.delete(`/api/v1/contacts/${c.body.id}`).expect(200);
+    const row = await w.prisma.contact.findUniqueOrThrow({ where: { id: c.body.id }, include: { phones: true } });
+    expect(row).toMatchObject({ name: 'Contato excluído', email: null, notes: null, cpf: null, marketingOptIn: false });
+    expect(row.deletedAt).not.toBeNull();
+    expect(row.phones).toHaveLength(0);
+    expect(await w.prisma.contactPhone.count({ where: { e164: '+5511966660001' } })).toBe(0);
+    expect(await w.prisma.auditLog.count({ where: { action: 'contact.delete', entityId: c.body.id } })).toBe(1);
+    await admin.delete(`/api/v1/contacts/${c.body.id}`).expect(404);
   });
 });
 

@@ -8,6 +8,8 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(4000),
   APP_URL: z.string().default('http://localhost:3000'),
+  /** Origens extras aceitas no WebSocket (lista separada por vírgula). Normalmente vazio. */
+  WS_EXTRA_ORIGINS: z.string().optional(),
   LOG_LEVEL: z.string().default('info'),
   DEFAULT_TIMEZONE: z.string().default('America/Sao_Paulo'),
 

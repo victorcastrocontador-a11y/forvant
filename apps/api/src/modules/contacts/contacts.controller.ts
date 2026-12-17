@@ -145,8 +145,17 @@ export class ContactsController {
   @Delete('contacts/:id')
   @Perms('contact.delete')
   async remove(@RequestCtx() ctx: Ctx, @Param('id', ParseUUIDPipe) id: string) {
-    const r = await this.prisma.contact.updateMany({ where: { id, organizationId: ctx.user.organizationId, deletedAt: null }, data: { deletedAt: new Date() } });
-    if (!r.count) throw notFound('Cliente');
+    const cur = await this.prisma.contact.findFirst({ where: { id, organizationId: ctx.user.organizationId, deletedAt: null } });
+    if (!cur) throw notFound('Cliente');
+    // LGPD: exclusão = anonimização do cadastro. Protocolos e mensagens seguem a política de retenção.
+    await this.prisma.$transaction([
+      this.prisma.contactPhone.deleteMany({ where: { contactId: id } }),
+      this.prisma.contactCompany.deleteMany({ where: { contactId: id } }),
+      this.prisma.contact.update({
+        where: { id },
+        data: { name: 'Contato excluído', cpf: null, email: null, notes: null, marketingOptIn: false, optInAt: null, deletedAt: new Date(), tags: { set: [] } },
+      }),
+    ]);
     await this.audit.fromCtx(ctx, 'contact.delete', 'contact', id);
     return { ok: true };
   }

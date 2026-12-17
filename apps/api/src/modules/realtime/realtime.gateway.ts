@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { OnGatewayConnection, WebSocketGateway } from '@nestjs/websockets';
 import type { Socket } from 'socket.io';
 import { readCookie, SessionService, sessionCookieName } from '../../common/auth';
+import { config } from '../../config';
 import { AccessService } from '../tickets/access.service';
 
 /** Autentica o socket pela sessão e o inscreve nas salas permitidas (mesma política da API REST). */
@@ -13,6 +14,13 @@ export class RealtimeGateway implements OnGatewayConnection {
 
   async handleConnection(client: Socket) {
     try {
+      // Proteção contra CSWSH: o cookie de sessão só autentica conexões vindas da própria aplicação.
+      const origin = client.handshake.headers.origin;
+      if (origin && !allowedOrigins().includes(origin)) {
+        this.log.warn(`Origem recusada: ${origin}`);
+        client.disconnect(true);
+        return;
+      }
       const user = await this.sessions.resolve(readCookie(client.handshake.headers.cookie, sessionCookieName()));
       if (!user || !user.mfaVerified || user.mfaSetupRequired) {
         client.emit('session.invalid', {});
@@ -30,4 +38,9 @@ export class RealtimeGateway implements OnGatewayConnection {
       client.disconnect(true);
     }
   }
+}
+
+function allowedOrigins(): string[] {
+  const c = config();
+  return [new URL(c.APP_URL).origin, ...(c.WS_EXTRA_ORIGINS ? c.WS_EXTRA_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean) : [])];
 }

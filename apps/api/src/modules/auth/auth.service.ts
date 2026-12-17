@@ -108,7 +108,7 @@ export class AuthService {
   }
 
   async disableMfa(ctx: Ctx, password: string) {
-    if (ctx.user.mfaSetupRequired || ['admin', 'supervisor', 'auditor'].includes(ctx.user.roleKey)) {
+    if (ctx.user.mfaRequired) {
       throw badRequest('Seu perfil exige verificação em duas etapas.');
     }
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: ctx.user.id } });
@@ -173,6 +173,7 @@ export class AuthService {
       supervisedDepartmentIds: u.supervisedDepartmentIds,
       mfaVerified: u.mfaVerified,
       mfaSetupRequired: u.mfaSetupRequired,
+      mfaRequired: u.mfaRequired,
       mustChangePassword: u.mustChangePassword,
       timezone: u.timezone,
     };
