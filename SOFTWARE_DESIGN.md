@@ -1,7 +1,7 @@
 # Software Design — FORVANT Atendimento
 
 > Central de Atendimento e Gestão de Conversas via WhatsApp · FORVANT Contabilidade Estratégica
-> Especificação v1.0 · Documento de design v0.1 · **Status: PROPOSTA — aguardando aprovação**
+> Especificação v1.0 · Documento de design v1.0 · **Status: IMPLEMENTADO (v1.0)**
 > Atende ao item 5 (fluxos) e 9 (critérios de aceite) da seção 26.
 
 A especificação funcional original (seções 1 a 25) é a referência de requisitos. Este documento descreve **como** ela
@@ -257,57 +257,64 @@ são os valores padrão iniciais.
   "Interna — não enviada ao cliente"; o compositor muda de cor quando alterna para modo interno.
 - Tablet: coluna direita vira painel deslizante. Celular: uma coluna por vez (lista → chat → informações).
 - Acessibilidade: contraste AA, foco visível (`--fv-foco`), situação sempre com texto além da cor (regra do kit),
-  navegação por teclado (atalhos: `Ctrl+K` busca, `/` respostas rápidas, `Ctrl+Shift+I` nota interna).
+  navegação por teclado (`/` abre as respostas rápidas, `@` as menções, `Enter` envia, `Shift+Enter` quebra linha).
+  *Evolução:* atalhos globais (`Ctrl+K` busca, alternar nota interna).
 
 ### 11.2. Tokens
 
-Os tokens do kit (`forvant-ui.css`) são convertidos em variáveis consumidas pelo Tailwind/shadcn:
+O CSS do kit (`apps/web/app/styles/forvant-ui.css`, classes `fv-*`) é usado diretamente; a Central e as telas
+administrativas usam classes complementares `at-*` em `app/styles/app.css`. O modo escuro redefine as variáveis do
+kit em `[data-tema="escuro"]` (escolha salva no navegador, aplicada antes da pintura para evitar “piscar”):
 
-| shadcn | Claro (kit) | Escuro (**proposta**) |
+| Variável | Claro (kit) | Escuro |
 |---|---|---|
-| `--background` | `#F3F6F4` | `#0B1411` |
-| `--card` / `--popover` | `#FFFFFF` | `#121D19` |
-| `--foreground` | `#10201A` | `#E6EEEA` |
-| `--muted-foreground` | `#5E6E67` | `#97A8A0` |
-| `--border` | `#E1E8E4` | `#22312B` |
-| `--primary` | `#0E8A5C` | `#17B07A` |
-| `--primary-foreground` | `#FFFFFF` | `#052016` |
-| `--accent` | `#E4F6EC` | `#123B2C` |
-| `--destructive` | `#B42318` | `#F0776B` |
-| trilho | `#072A20` | `#06120E` |
-| contador / vencido | `#F2704A` | `#F2704A` |
-| nota interna (fundo) | `#FDF3E1` | `#2E2412` |
+| `--fv-fundo` | `#F3F6F4` | `#0D1714` |
+| `--fv-superficie` | `#FFFFFF` | `#13201C` |
+| `--fv-texto` / `-2` / `-3` | kit | `#E3ECE8` / `#B8C7C0` / `#8FA39A` |
+| `--fv-borda` | kit | `#24352F` |
+| `--fv-verde-claro` (destaques) | `#E4F6EC` | `#12372A` |
+| `--fv-ok` / `--fv-alerta` / `--fv-erro` / `--fv-info` | kit | `#6BD9A2` / `#F2C46B` / `#FF9C91` / `#9CC3F5` |
+| nota interna (fundo / borda / texto) | âmbar claro | `#2E2610` / `#6B5316` / `#F3DC9C` |
+| séries dos gráficos (abertos / encerrados) | `#0E8A5C` / `#0B76B8` | `#2FB07F` / `#4A9FE0` |
 
-Fontes Inter e Manrope auto-hospedadas via `next/font`. Ícones: `lucide-react` (mesmo estilo dos ícones do kit) +
-ícones próprios do kit convertidos em componentes. Logos do kit em `apps/web/public/brand/`. Logotipo e cores
-personalizáveis por organização (`organizations.branding`).
+As cores dos gráficos foram validadas para daltonismo e contraste nos dois temas; todo gráfico tem legenda e
+alternância para tabela. Fontes Inter e Manrope auto-hospedadas via `next/font`. Ícones: sprite do kit
+(`public/forvant-ui/icones.svg`) + ícones complementares no mesmo traço (`public/icones-extra.svg`). Logos do kit em
+`public/forvant-ui/img/`. *Evolução:* logotipo e cores personalizáveis por organização (`organizations.branding`
+já existe no banco e na API).
 
-## 12. Critérios de aceite (seção 24) e como serão verificados
+## 12. Critérios de aceite (seção 24) e como são verificados
 
-| # | Critério | Verificação automatizada / manual |
+Testes em `apps/api/test` (`pnpm --filter @forvant/api test`, contra PostgreSQL e Redis reais):
+
+| # | Critério | Verificação |
 |---|---|---|
-| 1 | 2+ atendentes simultâneos no mesmo número | E2E Playwright com 2 navegadores; teste de carga com 20 sessões |
-| 2 | Cada nova solicitação gera protocolo único | teste de concorrência (200 aberturas paralelas) + índice único |
-| 3 | Webhook repetido não duplica | integração: mesmo payload 10× em paralelo → 1 mensagem |
-| 4 | Cliente identifica atendente e departamento | teste de unidade dos 3 modos de assinatura + conferência em número de teste |
-| 5 | Transferência preserva protocolo e histórico | integração: transferências em cadeia; contagem de mensagens/notas inalterada |
-| 6 | Não autorizados não acessam informação restrita | matriz de permissões automatizada (papel × endpoint × departamento) + IDOR em todos os `:id` |
-| 7 | Anotações internas nunca enviadas ao cliente | teste que inspeciona todas as chamadas ao provedor; separação física de tabelas |
-| 8 | Processamento em tempo real | E2E: mensagem simulada aparece na tela em < 2 s (p95) |
-| 9 | Falhas de integração registradas e tratadas | testes com provedor falhando (5xx, timeout, 4xx) → retentativa, `failed`, alerta |
-| 10 | Encerramento registrado | histórico de status + auditoria + mensagem de encerramento |
-| 11 | Relatórios refletem dados reais | testes comparando agregados com consultas diretas sobre dados semeados |
-| 12 | Backup restaurável | rotina de restauração em ambiente isolado com checagem de contagens (DEPLOYMENT.md) |
+| 1 | 2+ atendentes simultâneos no mesmo número | `flow.test.ts`: corrida de 200 tentativas de assumir (1 vence, demais `409`); E2E com duas sessões de navegador recebendo atualização em tempo real |
+| 2 | Cada nova solicitação gera protocolo único | `flow.test.ts`: 200 protocolos gerados em paralelo, todos distintos e sequenciais |
+| 3 | Webhook repetido não duplica | `flow.test.ts`: mesmo evento 10× → 1 mensagem; rajada de mensagens → 1 protocolo; status só avança |
+| 4 | Cliente identifica atendente e departamento | `unit.test.ts` (renderização da assinatura) + `flow.test.ts` (assinatura na primeira mensagem) |
+| 5 | Transferência preserva protocolo e histórico | `flow.test.ts`: transferência mantém protocolo, mensagens e notas |
+| 6 | Não autorizados não acessam informação restrita | `security.test.ts`: sem sessão, CSRF, outro departamento (404), não responsável (403), auditor, atendente sem admin |
+| 7 | Anotações internas nunca enviadas ao cliente | `flow.test.ts`: notas nunca entram na fila de envio nem chegam ao provedor; tabelas separadas |
+| 8 | Processamento em tempo real | E2E via Nginx/HTTPS: nota criada numa sessão aparece na outra sem recarregar |
+| 9 | Falhas de integração registradas e tratadas | `flow.test.ts`: provedor falhando → `failed` com erro → reenvio bem-sucedido; painel de eventos com falha |
+| 10 | Encerramento registrado | `flow.test.ts`: encerramento → mensagem, pesquisa, avaliação; nova mensagem gera novo protocolo |
+| 11 | Relatórios refletem dados reais | `flow.test.ts`: dashboard, CSV e verificação da trilha de auditoria sobre os dados do teste |
+| 12 | Backup restaurável | `infra/scripts/backup.sh` / `restore.sh`; teste de restauração mensal (DEPLOYMENT.md §7) |
 
 ## 13. Registro de decisões (ADR)
 
 | ADR | Decisão | Alternativas | Status |
 |---|---|---|---|
-| 001 | Novo projeto em monorepo; ZapGestão para `legacy/` | evoluir o código atual | proposta |
-| 002 | Monólito modular NestJS com 2 processos (api, worker) | microsserviços | proposta (spec §19) |
-| 003 | WhatsApp Cloud API oficial + `SandboxProvider` para desenvolvimento | Baileys/WhatsApp Web | proposta (spec §18) |
-| 004 | Sessões opacas em cookie | JWT stateless | proposta |
-| 005 | Numeração de protocolo por tabela de sequência diária com upsert | `SEQUENCE` do Postgres + data; contador no Redis | proposta |
-| 006 | Advisory lock por conversa no processamento de entrada | fila por grupo (BullMQ Pro, pago) | proposta |
-| 007 | Tokens do kit Forvant → Tailwind/shadcn | usar `forvant-ui.css` diretamente | proposta |
-| 008 | Campanhas fora do escopo v1 | portar campanhas do ZapGestão | proposta |
+| 001 | Novo projeto em monorepo; ZapGestão para `legacy/` | evoluir o código atual | aceita |
+| 002 | Monólito modular NestJS com 2 processos (api, worker) | microsserviços | aceita (spec §19) |
+| 003 | WhatsApp Cloud API oficial + `SandboxProvider` só em desenvolvimento | Baileys/WhatsApp Web | aceita (spec §18) |
+| 004 | Sessões opacas em cookie | JWT stateless | aceita |
+| 005 | Numeração de protocolo por tabela de sequência diária com upsert | `SEQUENCE` do Postgres + data; contador no Redis | aceita |
+| 006 | Advisory lock por conversa no processamento de entrada | fila por grupo (BullMQ Pro, pago) | aceita |
+| 007 | Usar `forvant-ui.css` diretamente (+ `app.css`) | converter tokens para Tailwind/shadcn | aceita — revisada: preserva o kit sem camada extra |
+| 008 | Campanhas fora do escopo v1 | portar campanhas do ZapGestão | aceita |
+| 009 | Anti-CSRF por cabeçalho `X-Requested-With` obrigatório | token de dupla submissão | aceita — mesma origem, sem CORS |
+| 010 | Download de arquivos pela API com link assinado (HMAC, 5 min) | URL pré-assinada do S3 | aceita — MinIO não exposto à internet |
+| 011 | Eventos WebSocket só com identificadores | enviar o conteúdo no evento | aceita — permissões reaplicadas na consulta REST |
+| 012 | Excluir cliente = anonimizar | exclusão física | aceita — preserva protocolos e estatísticas (LGPD + guarda legal) |

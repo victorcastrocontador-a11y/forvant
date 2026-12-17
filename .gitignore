@@ -10,3 +10,4 @@ coverage/
 storage/
 infra/certbot/
 dump.rdb
+backups/

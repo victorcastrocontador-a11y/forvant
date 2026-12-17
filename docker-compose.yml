@@ -1,0 +1,30 @@
+# Serviços de apoio para DESENVOLVIMENTO local (API e web rodam com `pnpm dev`).
+# Portas publicadas somente em 127.0.0.1. Não use este arquivo em produção.
+name: forvant-dev
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: forvant
+      POSTGRES_PASSWORD: forvant_dev
+      POSTGRES_DB: forvant_dev
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "forvant"], interval: 5s, retries: 10 }
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: forvant
+      MINIO_ROOT_PASSWORD: forvant_dev_minio
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    volumes: [miniodata:/data]
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+volumes:
+  pgdata:
+  miniodata:

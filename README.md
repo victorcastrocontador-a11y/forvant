@@ -2,61 +2,107 @@
 
 Central de Atendimento e Gestão de Conversas via WhatsApp da **FORVANT Contabilidade Estratégica**:
 atendimento multiusuário e multidepartamental com protocolos, filas, transferências, SLA, anotações internas,
-dashboard gerencial e integração com a API oficial do WhatsApp (Cloud API).
+dashboard gerencial e integração com a **API oficial do WhatsApp (Cloud API / Meta)**.
 
-> **Situação: Fase 0 — arquitetura em aprovação.** A documentação abaixo descreve a solução proposta.
-> Nenhuma alteração estrutural no código será feita antes da aprovação (especificação, seção 26).
+> **Situação: v1.0 implementada** (fases 1 a 5 do ROADMAP), testada em ambiente de desenvolvimento.
+> Implantação em produção somente com autorização do escritório — roteiro em [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## O que o sistema faz
+
+- **Central de atendimento** em 3 colunas: filas (meus, aguardando, todos, aguardando cliente/interno, agendados,
+  não lidos, favoritos, encerrados), conversa e dados do cliente; tempo real por WebSocket.
+- **Protocolos** `FVT-AAAAMMDD-000001` com sequência diária sem duplicidade, histórico completo e reabertura.
+- **Chatbot de triagem** por número, mensagens automáticas editáveis (abertura, apresentação, transferência,
+  encerramento, fora do horário, feriado), **identificação do atendente** em cada resposta.
+- **Distribuição** manual, por fila, rodízio, menor carga, disponibilidade, carteira do cliente ou especialidade;
+  limite de atendimentos simultâneos; **transferência** com motivo; intervenção de supervisores.
+- **Anotações internas** (nunca enviadas ao cliente), pedidos de apoio e orientação técnica, menções com `@`.
+- **Respostas rápidas** com variáveis (`/atalho`), anexos, respostas citadas, envio de modelo fora da janela de 24 h.
+- **SLA** em horas úteis (expediente, feriados, pausas), alertas e vencimentos.
+- **Clientes** PF e PJ, vínculos contato ↔ empresa com verificação, carteira por departamento, importação CSV,
+  anonimização (LGPD).
+- **Painel** com indicadores, gráficos, mapa de calor, desempenho por atendente, pesquisa de satisfação e
+  exportação CSV/XLSX/PDF.
+- **Segurança**: RBAC por perfil e departamento, 2FA (TOTP), sessões revogáveis, trilha de auditoria encadeada
+  por hash, credenciais cifradas (AES-256-GCM), cabeçalho anti-CSRF.
+- Identidade visual do kit **Forvant UI**, tema claro e escuro, layout responsivo.
 
 ## Documentação
 
 | Documento | Conteúdo |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | análise do repositório, arquitetura, stack, módulos, riscos, decisões pendentes |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | arquitetura, stack, estrutura do repositório, módulos, filas, riscos, decisões |
 | [SOFTWARE_DESIGN.md](SOFTWARE_DESIGN.md) | conceitos, fluxos de atendimento, regras de negócio, interface, critérios de aceite, ADRs |
-| [DATABASE.md](DATABASE.md) | modelo entidade-relacionamento, integridade, protocolo, índices, migração, retenção |
+| [DATABASE.md](DATABASE.md) | modelo de dados, integridade, protocolo, índices, retenção |
 | [API.md](API.md) | endpoints REST e eventos WebSocket |
 | [SECURITY.md](SECURITY.md) | autenticação, RBAC, LGPD, auditoria, checklist de produção |
-| [ROADMAP.md](ROADMAP.md) | backlog por fases |
-| [DEPLOYMENT.md](DEPLOYMENT.md) | implantação em VPS, HTTPS, Meta, backups e restauração |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | **implantação na VPS**, HTTPS, configuração na Meta, backups e restauração |
+| [ROADMAP.md](ROADMAP.md) | fases e evolução |
 | [CHANGELOG.md](CHANGELOG.md) | histórico de versões |
-| [.env.example](.env.example) | variáveis de ambiente |
+| [.env.example](.env.example) | variáveis de ambiente de produção |
 
-## Stack proposta
+## Stack
 
-Next.js · React · TypeScript · Tailwind CSS · shadcn/ui · NestJS · PostgreSQL · Prisma · Redis · BullMQ ·
-Socket.IO · S3 · Docker Compose · Nginx — com a identidade visual do kit **Forvant UI**.
+TypeScript · Next.js 15 · React 19 · TanStack Query · NestJS 11 · Prisma 6 · PostgreSQL 16 · Redis 7 · BullMQ ·
+Socket.IO · MinIO (S3) · Docker Compose · Nginx · Let's Encrypt.
 
----
+```
+apps/api     API REST + WebSocket (processo api) e filas (processo worker)
+apps/web     interface web (Next.js)
+infra/       Nginx e scripts (certificado, backup, restauração)
+legacy/      ZapGestão (sistema anterior, congelado)
+```
 
-## Sistema atual (ZapGestão)
+## Desenvolvimento local
 
-O código em `src/` e `public/` é o protótipo **ZapGestão** (Express + SQLite + Baileys), mantido em funcionamento até a
-migração. Pela proposta de arquitetura ele será movido para `legacy/zapgestao/` e seus dados migrados.
-
-> ⚠ O ZapGestão conecta o WhatsApp por QR Code (biblioteca Baileys), que **não é a API oficial** e viola os termos do
-> WhatsApp; o número pode ser banido. A especificação do FORVANT Atendimento veda esse modelo em produção.
+Requisitos: Node.js 22, pnpm 10 (`corepack enable`), Docker.
 
 ```bash
-npm install
-npm start          # http://localhost:3000
-npm test
+docker compose up -d                      # PostgreSQL, Redis, MinIO e Mailpit (somente 127.0.0.1)
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+pnpm install
+pnpm db:migrate                           # aplica as migrations
+pnpm db:seed                              # dados de DEMONSTRAÇÃO (bloqueado em produção)
+pnpm dev                                  # api :4000, worker e web :3000
 ```
 
-| Variável | Padrão | Descrição |
-|---|---|---|
-| `PORT` | `3000` | Porta HTTP |
-| `DATA_DIR` | `./data` | Banco SQLite, sessão do WhatsApp e mídias |
-| `JWT_SECRET` | gerado em `data/secret` | Chave de assinatura do login |
+- Acesse http://localhost:3000. Os usuários de demonstração são criados pelo seed
+  (ex.: `admin@forvant.dev`; a senha é exibida/definida em `apps/api/src/cli.ts` e vale **somente** em desenvolvimento).
+- Mensagens de clientes são simuladas em **Configurações › WhatsApp e integrações › Simular mensagem do cliente**
+  (canal *Simulador*, desativado automaticamente em produção).
+- E-mails (recuperação de senha) aparecem no Mailpit: http://localhost:8025.
+- Documentação interativa da API (somente fora de produção): http://localhost:4000/api/docs.
 
-Faça backup da pasta `data/`: ela guarda o histórico e a sessão conectada.
+### Testes
 
+```bash
+createdb forvant_ci                       # banco dedicado aos testes (uma vez)
+pnpm --filter @forvant/api test           # unidade + fluxo + segurança contra Postgres/Redis reais
+pnpm typecheck
 ```
-src/server.js     API REST, login e Socket.IO
-src/whatsapp.js   conexão Baileys, recebimento e envio
-src/bot.js        chatbot, horário de atendimento e descadastro
-src/campaigns.js  fila de disparos com intervalos e limite diário
-src/store.js      contatos, conversas e mensagens
-src/db.js         esquema SQLite e configurações padrão
-public/           interface web (JavaScript puro)
-test/             testes do chatbot
+
+Os testes usam o banco `forvant_ci` (ou `DATABASE_URL_TEST`) e o Redis db 15, e aplicam as migrations
+automaticamente (`apps/api/test/setup-env.ts`).
+
+## Produção (VPS)
+
+Resumo — o passo a passo completo está em [DEPLOYMENT.md](DEPLOYMENT.md):
+
+```bash
+git clone … /opt/forvant && cd /opt/forvant
+cp .env.example .env && nano .env         # domínio, segredos, senhas (openssl rand)
+docker compose -f docker-compose.prod.yml build
+./infra/scripts/init-letsencrypt.sh       # certificado HTTPS
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml run --rm api node dist/cli.js bootstrap --admin-email ti@seudominio.com.br
 ```
+
+Depois, entre como administrador, troque a senha temporária, ative o 2FA e cadastre o número em
+**Configurações › WhatsApp e integrações** com os dados da Meta.
+
+## Sistema anterior (ZapGestão)
+
+O protótipo anterior (Express + SQLite + Baileys) está congelado em [`legacy/zapgestao/`](legacy/zapgestao/).
+Ele conectava o WhatsApp por QR Code (WhatsApp Web), modelo **vedado** como solução de produção. Os dados podem
+ser importados para o FORVANT Atendimento com `pnpm --filter @forvant/api cli import-zapgestao <arquivo.sqlite>`.

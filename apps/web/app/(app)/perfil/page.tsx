@@ -70,7 +70,7 @@ export default function PerfilPage() {
         <section className="fv-card">
           <h2>Segurança</h2>
           <div className="at-linha-seg">
-            <div><strong>Senha</strong><div className="fv-mudo">Mínimo de 12 caracteres, com letras, números e símbolos.</div></div>
+            <div><strong>Senha</strong><div className="fv-mudo">Mínimo de 12 caracteres, com letras e números.</div></div>
             <button className="fv-btn" onClick={() => setDlg('password')}><Icon name="x-cadeado" />Alterar senha</button>
           </div>
           <div className="at-linha-seg">

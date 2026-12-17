@@ -1,12 +1,15 @@
 # Banco de dados — FORVANT Atendimento
 
-> **Status: PROPOSTA — aguardando aprovação.** Atende ao item 4 da seção 26 e à seção 20 da especificação.
+> **Status: IMPLEMENTADO (v1.0).** Atende ao item 4 da seção 26 e à seção 20 da especificação.
 > PostgreSQL 16 · Prisma ORM · migrations versionadas em `apps/api/prisma/migrations`.
+> **Fonte da verdade:** `apps/api/prisma/schema.prisma`. Este documento explica o modelo e as regras; nomes de
+> colunas podem variar ligeiramente — em caso de divergência, vale o schema. A seção 8 lista as diferenças
+> deliberadas em relação ao desenho inicial.
 
 ## 1. Convenções
 
 - Tabelas e colunas em `snake_case` no banco; modelos Prisma em `PascalCase` com `@@map`/`@map`.
-- Chave primária `id uuid` (UUID v7, ordenável por tempo) gerada pela aplicação.
+- Chave primária `id uuid` gerada pelo Prisma (`@default(uuid())`); `audit_logs` usa `bigint` sequencial.
 - Toda tabela de negócio tem `organization_id uuid not null` (isolamento multiempresa), `created_at timestamptz`,
   `updated_at timestamptz`. Tabelas de histórico são **somente inserção** (sem `updated_at`).
 - Exclusão lógica (`deleted_at`) em cadastros (usuários, contatos, empresas, departamentos). Histórico nunca é apagado
@@ -14,7 +17,7 @@
 - Chaves estrangeiras sempre declaradas; `ON DELETE RESTRICT` por padrão, `CASCADE` só em tabelas de junção.
 - Datas em UTC (`timestamptz`); o fuso da organização (`America/Sao_Paulo`) é aplicado na apresentação e no cálculo de SLA/protocolo.
 - Enumerações como `enum` do PostgreSQL via Prisma.
-- Extensões: `pg_trgm` (busca aproximada), `unaccent`, `citext` (e-mails).
+- Extensão `pg_trgm` (busca aproximada por nome, CNPJ, telefone e protocolo). E-mails são normalizados em minúsculas pela aplicação.
 
 ## 2. Modelo entidade-relacionamento
 
@@ -293,7 +296,7 @@ erDiagram
 | `signature_mode` | `every_message`, `first_message`, `first_and_after_transfer` |
 | `note_kind` | `note`, `help_request`, `technical_guidance` |
 
-Mapeamento para os rótulos em português da interface fica em `packages/shared`.
+Os rótulos em português da interface ficam em `apps/web/lib/format.ts`.
 
 ## 4. Regras de integridade críticas
 
@@ -359,12 +362,27 @@ Script único e idempotente (`apps/api/scripts/import-zapgestao.ts`), executado 
 
 ## 7. Retenção (LGPD)
 
-Configurável por organização (`settings.retention`). Proposta inicial, **a validar com o jurídico/contábil do escritório**:
+Configurável por organização em *Configurações › Organização* (`settings.retention`), executada diariamente pelo
+worker (`MaintenanceService.retention`). Padrões, **a validar com o jurídico/contábil do escritório**:
 
-| Dado | Retenção proposta | Após o prazo |
+| Dado | Retenção padrão | Após o prazo |
 |---|---|---|
-| Mensagens e anexos de protocolos encerrados | 5 anos (alinhado a prazos fiscais) | anonimização do conteúdo, preserva metadados estatísticos |
-| `webhook_events` processados com sucesso | 30 dias | exclusão |
-| Sessões expiradas | 90 dias | exclusão |
-| `audit_logs` | 5 anos | arquivamento frio |
-| Exportações de relatório | 24 horas | exclusão do arquivo |
+| Mensagens, anotações e anexos de protocolos encerrados/cancelados (`messagesDays` = 1825) | 5 anos (alinhado a prazos fiscais) | texto das mensagens e notas apagado, arquivos removidos do armazenamento; protocolo e metadados estatísticos preservados |
+| `webhook_events` processados/ignorados (`webhookEventsDays` = 30) | 30 dias | exclusão |
+| Sessões expiradas ou revogadas (`sessionsDays` = 90) | 90 dias | exclusão |
+| `audit_logs` | indeterminado na v1 | *evolução:* arquivamento frio após 5 anos |
+| Exportações de relatório | não armazenadas | geradas sob demanda e enviadas diretamente ao navegador |
+
+## 8. Diferenças em relação ao desenho inicial
+
+| Desenho inicial | Implementado | Motivo |
+|---|---|---|
+| `bot_flows` (tabela versionada) | `channels.bot_flow jsonb` (menu por número) | menu numerado simples; versionamento não necessário na v1 |
+| `auto_message_templates` com `department_id` | `auto_messages (organization_id, key)`; textos padrão no código (`common/defaults.ts`) e personalizações no banco | restaurar padrão = apagar a personalização |
+| `business_hours_intervals` | `business_hours.intervals jsonb` | intervalos sempre lidos em conjunto |
+| `notifications.payload jsonb` | `notifications (type, title, body, ticket_id)` | consultas e exibição diretas |
+| `export_jobs` | — | exportação síncrona em stream (CSV/XLSX/PDF) |
+| `consents` | `contacts.marketing_opt_in` + `opt_in_at` | campanhas fora do escopo v1 |
+| `deleted_at` em usuários e departamentos | `active` (desativação) | histórico de autoria preservado; exclusão lógica mantida em contatos e empresas |
+| UUID v7 | UUID v4 | sem impacto funcional; ordenação usa `created_at` |
+

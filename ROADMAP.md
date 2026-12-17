@@ -1,98 +1,94 @@
-# Roadmap e backlog — FORVANT Atendimento
+# Roadmap — FORVANT Atendimento
 
-> **Status: PROPOSTA — aguardando aprovação.** Atende ao item 7 da seção 26 e à seção 23 da especificação.
-> Cada item só é considerado pronto com: código revisado, testes automatizados, documentação atualizada e entrada no CHANGELOG.
+> Atende ao item 7 da seção 26 e à seção 23 da especificação.
+> **Situação (17/12/2026): fases 1 a 5 entregues na v1.0; fase 6 (homologação) em andamento.**
+> Legenda: ✅ entregue · 🔶 entregue com escopo reduzido (ver observação) · ⏳ pendente
 
-Legenda: 🔲 a fazer · 🟡 em andamento · ✅ concluído
+## Fase 1 — Fundação ✅
 
-## Fase 0 — Arquitetura (atual)
-
-- ✅ Análise do repositório existente (ZapGestão) e do kit visual Forvant
-- ✅ Arquitetura, modelo ER, fluxos, API, segurança, roadmap, implantação (documentos)
-- 🔲 **Aprovação da arquitetura e das decisões pendentes** (ARCHITECTURE.md §10)
-- 🔲 Iniciar processo na Meta: Business Manager verificado, app, número, nome de exibição (dependência R1)
-
-## Fase 1 — Fundação
-
-| # | Item | Critério de pronto |
-|---|---|---|
-| 1.1 | Mover ZapGestão para `legacy/zapgestao/`, criar monorepo (pnpm, Turborepo, TS strict, ESLint, Prettier) | `pnpm build` e `pnpm test` verdes no CI |
-| 1.2 | CI (GitHub Actions): lint, typecheck, testes unitários e de integração com Postgres/Redis | PR bloqueado se falhar |
-| 1.3 | Docker Compose de desenvolvimento (Postgres, Redis, MinIO, Mailpit) | `docker compose up` sobe tudo |
-| 1.4 | Prisma: schema inicial (organizations, users, roles, permissions, departments, department_users, sessions, audit_logs) + migrations | migrations reproduzíveis do zero |
-| 1.5 | Infra comum: contexto de tenant, logger, `requestId`, filtro de erros RFC 9457, validação zod, Swagger | — |
-| 1.6 | Autenticação: login, sessões opacas, Argon2id, logout, troca/recuperação de senha | testes de integração |
-| 1.7 | 2FA TOTP + códigos de recuperação; obrigatório por papel | testes |
-| 1.8 | RBAC: papéis padrão, permissões, exceções individuais, `PolicyService`, escopo por departamento | matriz de permissões testada |
-| 1.9 | Usuários: CRUD, convite, desligamento, status de disponibilidade, limite simultâneo, horário | — |
-| 1.10 | Departamentos e filas (9 departamentos iniciais via configuração, não via código) | — |
-| 1.11 | Auditoria com encadeamento de hash | — |
-| 1.12 | Frontend: Next.js, tokens Forvant → Tailwind/shadcn, modo claro/escuro, moldura com trilho recolhível, login + 2FA | revisão visual em 390 px, 768 px, 1440 px |
-
-## Fase 2 — Central de atendimento
-
-| # | Item |
+| Item | Situação |
 |---|---|
-| 2.1 | Contatos, empresas, vínculos contato↔empresa (com verificação e escopos), carteira, etiquetas, importação CSV |
-| 2.2 | Canais + `SandboxProvider` (simulador de cliente no ambiente de desenvolvimento) |
-| 2.3 | Conversas, protocolos (sequência transacional), máquina de estados, histórico de status |
-| 2.4 | Mensagens e anexos (upload direto ao S3, URLs temporárias) |
-| 2.5 | Tela de 3 colunas: listas/visões, filtros, busca (cliente, telefone, CNPJ, protocolo), chat, painel de informações |
-| 2.6 | Tempo real (Socket.IO + Redis adapter), não lidas, favoritos, digitando |
-| 2.7 | Atribuição manual, "assumir", trava de escrita do responsável |
-| 2.8 | Abertura manual de protocolo e seleção de protocolo corrente |
-| 2.9 | Script de migração de dados do ZapGestão (testado em cópia) |
+| ZapGestão em `legacy/zapgestao/`; monorepo pnpm, TypeScript strict | ✅ (sem Turborepo, desnecessário com 2 apps) |
+| Docker Compose de desenvolvimento (PostgreSQL, Redis, MinIO, Mailpit) | ✅ `docker-compose.yml` |
+| Prisma: schema e migrations | ✅ |
+| Erros RFC 9457, validação zod, Swagger (fora de produção), `X-Request-Id` | ✅ |
+| Autenticação: sessões opacas, Argon2id, troca e recuperação de senha, bloqueio por tentativas | ✅ |
+| 2FA TOTP + códigos de recuperação, obrigatório por perfil (configurável) | ✅ |
+| RBAC: perfis padrão e personalizados, permissões individuais, escopo por departamento | ✅ |
+| Usuários: cadastro, senha temporária, desligamento, status, limite simultâneo, escala | ✅ |
+| 9 departamentos iniciais (bootstrap), membros, supervisores, especialidades | ✅ |
+| Auditoria com encadeamento de hash e verificação | ✅ |
+| Frontend Next.js com o kit Forvant UI, modo claro/escuro, login + 2FA | ✅ |
+| CI (GitHub Actions) | ⏳ |
 
-**Aceite da fase:** dois atendentes trabalhando simultaneamente com o Sandbox; protocolos únicos sob concorrência.
+## Fase 2 — Central de atendimento ✅
 
-## Fase 3 — Integração WhatsApp (Cloud API)
-
-| # | Item |
+| Item | Situação |
 |---|---|
-| 3.1 | `WhatsAppCloudProvider`: envio de texto, mídia, resposta a mensagem específica |
-| 3.2 | Webhook: verificação, assinatura, `webhook_events`, fila `inbound`, idempotência, lock por conversa |
-| 3.3 | Mídias: download para S3 em stream, upload para a Meta |
-| 3.4 | Status de entrega/leitura com avanço monotônico |
-| 3.5 | Janela de 24 h, templates (sincronização, envio), consentimento |
-| 3.6 | Retentativas, falhas definitivas, reprocessamento, painel de saúde do canal, alertas |
-| 3.7 | Identificação do atendente (3 modos) |
+| Contatos, empresas, vínculos com verificação e escopos, carteira, etiquetas, importação CSV | ✅ |
+| Canais + `SandboxProvider` (simulador, só em desenvolvimento) | ✅ |
+| Conversas, protocolos com sequência transacional, máquina de estados, histórico | ✅ |
+| Mensagens e anexos (upload pela API, links assinados) | ✅ |
+| Tela de 3 colunas: visões, filtros, busca, chat, dados do cliente | ✅ |
+| Tempo real (Socket.IO + Redis), não lidas, favoritos | ✅ — indicador “digitando” ⏳ |
+| Assumir, atribuir, trava de escrita do responsável, intervenção do supervisor | ✅ |
+| Abertura manual e protocolo corrente | ✅ |
+| Importação de dados do ZapGestão | ✅ `cli import-zapgestao` (testar numa cópia antes da migração real) |
 
-**Aceite da fase:** testes com número de teste da Meta; webhook repetido 10× não duplica; falhas visíveis no painel.
+## Fase 3 — Integração WhatsApp (Cloud API) ✅
 
-## Fase 4 — Gestão operacional
-
-| # | Item |
+| Item | Situação |
 |---|---|
-| 4.1 | Transferências (motivo, observação, recalcular permissões, mensagem ao cliente) |
-| 4.2 | Mensagens automáticas configuráveis com variáveis e pré-visualização |
-| 4.3 | Horário comercial, feriados, recessos e mensagem fora do horário |
-| 4.4 | Chatbot de menu configurável (multi-nível, escolha de empresa, saída para humano) |
-| 4.5 | Distribuição: round robin, menor carga, disponibilidade, carteira, especialidade, responsável fixo |
-| 4.6 | Respostas rápidas por departamento com variáveis e anexos |
-| 4.7 | Anotações internas: menções, pedido de apoio, anexos internos, notificações |
-| 4.8 | Prioridades e SLA (tempo útil, suspensão, alertas de vencimento) |
+| `WhatsAppCloudProvider`: texto, mídia, resposta citada | ✅ |
+| Webhook: verificação, assinatura HMAC, `webhook_events`, fila `inbound`, idempotência, lock por conversa | ✅ |
+| Mídias recebidas baixadas para o armazenamento (hosts da Meta em lista de permissão) | ✅ |
+| Status de entrega/leitura com avanço monotônico | ✅ |
+| Janela de 24 h e modelos (sincronização e envio) | ✅ |
+| Retentativas, falhas, reenvio, reprocessamento, saúde do número | ✅ — alertas externos ⏳ |
+| Identificação do atendente (3 modos + desligada) | ✅ |
+| **Validação com número real da Meta** | ⏳ depende do cadastro do escritório na Meta |
 
-## Fase 5 — Gestão estratégica
+## Fase 4 — Gestão operacional ✅
 
-| # | Item |
+| Item | Situação |
 |---|---|
-| 5.1 | Dashboard em tempo real com filtros (período, departamento, colaborador, cliente) |
-| 5.2 | Relatórios e exportação XLSX/CSV/PDF respeitando permissões |
-| 5.3 | Pesquisa de satisfação (envio, resposta, comentário, tratativa do supervisor) |
-| 5.4 | Consulta de auditoria |
-| 5.5 | Indicadores de desempenho por atendente/departamento, mapa de demanda por horário |
+| Transferências com motivo, observação e aviso ao cliente | ✅ |
+| Mensagens automáticas com variáveis e pré-visualização | ✅ |
+| Expediente, feriados, recessos, mensagem fora do horário | ✅ |
+| Chatbot de menu por número, escolha de empresa, saída para humano | 🔶 menu de um nível |
+| Distribuição: fila, rodízio, menor carga, disponibilidade, carteira, especialidade, manual | ✅ |
+| Respostas rápidas por departamento com variáveis | ✅ — anexos em respostas rápidas ⏳ |
+| Anotações internas: tipos, menções, anexos, notificações | ✅ |
+| Prioridades e SLA em horas úteis, pausas e alertas | ✅ |
 
-## Fase 6 — Homologação
+## Fase 5 — Gestão estratégica ✅
 
-| # | Item |
+| Item | Situação |
 |---|---|
-| 6.1 | Cobertura de testes de unidade e integração dos módulos críticos (protocolo, permissões, webhook, SLA ≥ 90 %) |
-| 6.2 | Testes de concorrência e carga (k6) |
-| 6.3 | Testes de segurança (checklist SECURITY.md §13, OWASP ZAP), RLS |
-| 6.4 | E2E Playwright dos fluxos principais |
-| 6.5 | Validação com usuários de cada departamento, correção de bugs |
-| 6.6 | Ensaio de implantação e de restauração de backup |
-| 6.7 | **Implantação em produção — somente com autorização expressa** |
+| Painel com filtros (período, departamento, colaborador) | ✅ |
+| Exportação CSV/XLSX/PDF respeitando permissões, auditada | ✅ |
+| Pesquisa de satisfação (nota, comentário, tratativa) | ✅ |
+| Consulta e verificação da auditoria | ✅ |
+| Indicadores por atendente/departamento, mapa de demanda por horário | ✅ |
+
+## Fase 6 — Homologação (em andamento)
+
+| Item | Situação |
+|---|---|
+| Testes de integração dos módulos críticos (protocolo, permissões, webhook, fluxo, segurança) | ✅ 42 testes |
+| Imagens Docker, compose de produção, Nginx, Let's Encrypt, backup/restauração | ✅ |
+| E2E: login via HTTPS, WebSocket, atualização em tempo real entre sessões | ✅ verificado manualmente com Playwright; suíte automatizada ⏳ |
+| Testes de carga (k6) | ⏳ |
+| Checklist de segurança (SECURITY.md §13), OWASP ZAP | ⏳ |
+| Validação com usuários de cada departamento | ⏳ |
+| Ensaio de implantação e restauração na VPS | ⏳ |
+| **Implantação em produção — somente com autorização expressa** | ⏳ |
+
+## Evoluções identificadas na v1
+
+Row Level Security no PostgreSQL · CSP com *nonce* na interface · antivírus nos anexos · confirmação obrigatória ao
+enviar anexo para contato não verificado · exportação dos dados de um titular (LGPD) · chatbot multinível ·
+indicador “digitando” · atalhos globais de teclado · marca personalizável por organização.
 
 ## Futuro (seção 25)
 

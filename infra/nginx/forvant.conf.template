@@ -1,0 +1,82 @@
+# Renderizado pelo container nginx (envsubst): ${DOMAIN}, ${UPLOAD_MAX_MB}
+limit_req_zone $binary_remote_addr zone=fvt_auth:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=fvt_api:10m rate=30r/s;
+
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+
+upstream fvt_api { server api:4000; keepalive 16; }
+upstream fvt_web { server web:3000; keepalive 16; }
+
+server {
+  listen 80;
+  server_name ${DOMAIN};
+  location /.well-known/acme-challenge/ { root /var/www/certbot; }
+  location / { return 301 https://$host$request_uri; }
+}
+
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name ${DOMAIN};
+
+  ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_prefer_server_ciphers off;
+  ssl_session_cache shared:SSL:10m;
+  ssl_session_timeout 1d;
+  ssl_session_tickets off;
+
+  server_tokens off;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+  proxy_hide_header Strict-Transport-Security;   # a API (helmet) também envia; evita cabeçalho duplicado
+  add_header X-Content-Type-Options nosniff always;
+  add_header Referrer-Policy same-origin always;
+
+  client_max_body_size ${UPLOAD_MAX_MB}m;
+
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header Connection "";
+
+  # Autenticação: limite por IP (além do limite por conta aplicado pela API)
+  location ~ ^/api/v1/auth/(login|2fa/verify|password/forgot|password/reset)$ {
+    limit_req zone=fvt_auth burst=10 nodelay;
+    limit_req_status 429;
+    proxy_pass http://fvt_api;
+  }
+
+  # Webhook oficial da Meta: sem limite agressivo (a Meta reenvia em rajadas)
+  location /api/v1/webhooks/ {
+    proxy_pass http://fvt_api;
+    proxy_read_timeout 30s;
+  }
+
+  location /api/ {
+    limit_req zone=fvt_api burst=60 nodelay;
+    limit_req_status 429;
+    proxy_pass http://fvt_api;
+    proxy_read_timeout 120s;
+    proxy_request_buffering off;
+  }
+
+  location /socket.io/ {
+    proxy_pass http://fvt_api;
+    # proxy_set_header aqui substitui os herdados: repetir todos
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+  }
+
+  location / {
+    proxy_pass http://fvt_web;
+  }
+}

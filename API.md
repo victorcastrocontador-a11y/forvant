@@ -1,165 +1,175 @@
 # API — FORVANT Atendimento
 
-> **Status: PROPOSTA — aguardando aprovação.** Atende ao item 6 da seção 26.
-> A referência definitiva será gerada pelo Swagger/OpenAPI (`/api/docs`, somente fora de produção ou com login de admin).
+> **Status: IMPLEMENTADO (v1.0).** Esta tabela reflete os controladores em `apps/api/src/modules`.
+> Fora de produção, a referência interativa (OpenAPI) fica em `http://localhost:4000/api/docs`.
 
 ## 1. Convenções
 
 - Base: `https://<domínio>/api/v1` · JSON UTF-8 · datas ISO 8601 em UTC.
-- Autenticação: cookie de sessão `__Host-fvt_session` (`HttpOnly`, `Secure`, `SameSite=Lax`) + cabeçalho
-  `X-CSRF-Token` em métodos de escrita. Integrações futuras: tokens de API por organização com escopos.
-- Autorização: cada rota declara permissões (`@RequirePermissions('ticket.reply')`) e escopo de departamento.
-  Recurso inexistente **ou** sem permissão → `404` (não revela existência), ação proibida em recurso visível → `403`.
-- Paginação por cursor: `?limit=50&cursor=…` → `{ data: [...], nextCursor }`.
-- Filtros por query string; ordenação `?sort=-updated_at`.
-- Idempotência: `Idempotency-Key` aceito em `POST` de criação; mensagens usam `clientMessageId`.
-- Concorrência otimista: recursos versionados retornam `ETag`; `PATCH` com `If-Match` → `412` se desatualizado.
-- Erros (RFC 9457): `{ "type", "title", "status", "detail", "code", "requestId", "errors": [{ "field", "message" }] }`.
-- Rate limit: cabeçalhos `RateLimit-*`; `429` com `Retry-After`.
+- **Sessão:** cookie `__Host-fvt_session` em produção (`fvt_session` em desenvolvimento) — `HttpOnly`, `Secure`
+  (produção), `SameSite=Lax`. Expira por inatividade (`SESSION_IDLE_TIMEOUT_MINUTES`) e por prazo absoluto.
+- **Anti-CSRF:** toda requisição de escrita (`POST/PUT/PATCH/DELETE`) autenticada deve enviar
+  `X-Requested-With: fvt`; sem ele → `403 csrf`. O cabeçalho não pode ser enviado por formulários de outros sites e
+  força o *preflight* CORS, que a API não autoriza para outras origens.
+- **Autorização:** cada rota exige uma permissão (coluna *Permissão*) e, para protocolos, o escopo de departamento
+  e atribuição (`AccessService`). Protocolo de outro departamento → `404` (não revela existência); ação proibida em
+  protocolo visível → `403`. Sem permissão indicada = qualquer usuário autenticado.
+- **Paginação:** protocolos por cursor (`?limit=50&cursor=<id>` → `{ data, nextCursor }`); clientes e empresas por página (`?page=1`); auditoria por `before=<id>`.
+- **Idempotência:** envio de mensagem exige `clientMessageId` (8–64 caracteres); repetir o mesmo id devolve a mesma mensagem.
+- **Erros** (RFC 9457, `application/problem+json`):
+  `{ "type", "title", "status", "detail", "code", "errors": [{ "field", "message" }], "requestId" }`.
+  Códigos de sessão: `unauthenticated` (401), `mfa_required` (401), `mfa_setup_required` (403),
+  `password_change_required` (403), `csrf` (403), `forbidden` (403).
+- **Limites:** login e verificação 2FA limitados por conta e por IP (Redis) e pelo Nginx (`429`).
 
-Legenda de permissões: **A** administrador · **S** supervisor (departamentos autorizados) · **T** atendente · **U** auditor (somente leitura).
+## 2. Autenticação e sessão (`auth`)
 
-## 2. Autenticação e sessão
-
-| Método | Rota | Descrição | Acesso |
+| Método | Rota | Descrição | Permissão |
 |---|---|---|---|
-| POST | `/auth/login` | e-mail + senha → sessão parcial se 2FA ativo | público (rate limit) |
-| POST | `/auth/2fa/verify` | código TOTP ou de recuperação → sessão completa | sessão parcial |
-| POST | `/auth/logout` | revoga a sessão atual | autenticado |
-| GET | `/auth/me` | usuário, papel, permissões efetivas, departamentos | autenticado |
-| POST | `/auth/2fa/setup` · `/auth/2fa/enable` · `/auth/2fa/disable` | cadastro do autenticador | autenticado |
-| POST | `/auth/password/forgot` · `/auth/password/reset` | recuperação por e-mail com token de uso único | público |
-| POST | `/auth/password/change` | troca de senha (revoga outras sessões) | autenticado |
-| GET / DELETE | `/auth/sessions`, `/auth/sessions/:id` | listar e encerrar sessões próprias | autenticado |
+| POST | `/auth/login` | `{email, password}` → cria sessão; `{mfaRequired}` indica se falta o 2FA | público |
+| POST | `/auth/2fa/verify` | `{code}` TOTP ou código de recuperação → completa a sessão | sessão parcial |
+| POST | `/auth/2fa/setup` | gera segredo e QR Code | autenticado |
+| POST | `/auth/2fa/enable` | `{code}` → ativa e devolve os códigos de recuperação (exibidos uma vez) | autenticado |
+| POST | `/auth/2fa/disable` | `{password}`; recusado se o perfil exige 2FA (`settings.mfaRequiredRoles`) | autenticado |
+| POST | `/auth/logout` | encerra a sessão atual | autenticado |
+| GET | `/auth/me` | usuário, perfil, permissões efetivas, departamentos, estado de 2FA/senha | autenticado |
+| POST | `/auth/password/change` | `{current, next}`; encerra as demais sessões | autenticado |
+| POST | `/auth/password/forgot` | `{email}`; resposta idêntica exista ou não o e-mail; link válido por 30 min | público |
+| POST | `/auth/password/reset` | `{token, password}`; encerra todas as sessões | público |
+| GET | `/auth/sessions` | sessões ativas próprias (IP, navegador, última atividade) | autenticado |
+| DELETE | `/auth/sessions/:id` | encerra uma sessão própria | autenticado |
 
-## 3. Organização, usuários e acesso
+## 3. Usuários, perfis e departamentos
 
-| Método | Rota | Descrição | Acesso |
+| Método | Rota | Descrição | Permissão |
 |---|---|---|---|
-| GET / PATCH | `/organization` | dados, fuso, prefixo de protocolo, marca, modo de identificação | A |
-| POST | `/organization/branding/logo` | envio de logotipo | A |
-| GET / POST | `/users` | listar / convidar colaborador | A (S lê do seu dpto) |
-| GET / PATCH | `/users/:id` | perfil, cargo, departamentos, limite simultâneo, horário | A |
-| POST | `/users/:id/deactivate` | desligamento: revoga sessões, devolve protocolos à fila | A |
-| POST | `/users/:id/sessions/revoke` | encerra todas as sessões | A |
-| PUT | `/me/status` | online, ocupado, ausente, intervalo, offline, férias | autenticado |
-| PATCH | `/me/profile` | nome de exibição, foto, assinatura | autenticado |
-| GET | `/roles`, `/permissions` | catálogo | A |
-| POST / PATCH / DELETE | `/roles`, `/roles/:id` | papéis personalizados | A |
-| PUT | `/users/:id/permissions` | exceções individuais (conceder/negar) | A |
+| GET | `/users` | lista; dados completos (e-mail, perfil, 2FA, permissões) só com `user.manage` | autenticado |
+| POST | `/users` | cria → `{id, temporaryPassword}` (troca obrigatória no 1º acesso) | `user.manage` |
+| PATCH | `/users/:id` | dados, perfil, departamentos, limite simultâneo, assinatura, escala | `user.manage` |
+| PUT | `/users/:id/permissions` | `{extra[], denied[]}` ajustes individuais sobre o perfil | `user.manage` |
+| POST | `/users/:id/deactivate` · `/activate` | desativa (protocolos voltam à fila) / reativa | `user.manage` |
+| POST | `/users/:id/reset-password` | → `{temporaryPassword}`; encerra sessões | `user.manage` |
+| POST | `/users/:id/reset-2fa` · `/sessions/revoke` | redefine 2FA / encerra sessões | `user.manage` |
+| GET | `/users/:id/stats` | indicadores do atendente | `report.view` |
+| GET | `/users/:id/avatar` | foto do usuário | autenticado |
+| PUT | `/me/status` | `{status}` online, ocupado, ausente, pausa, offline | autenticado |
+| GET / PATCH | `/me/profile` | perfil próprio (nome de exibição, assinatura) | autenticado |
+| POST | `/me/avatar` | multipart `file` (JPG/PNG/WEBP até 2 MB) | autenticado |
+| GET | `/permissions` | catálogo de permissões | autenticado |
+| GET / POST / PATCH | `/roles`, `/roles/:id` | perfis `{name, permissions[]}`; Administrador sempre tem tudo | escrita: `user.manage` |
+| GET | `/departments` | departamentos com membros | autenticado |
+| POST / PATCH | `/departments`, `/departments/:id` | nome, sigla, distribuição, expediente, padrão, diretoria | `department.manage` |
+| PUT | `/departments/:id/members` | `[{userId, isSupervisor, specialties[]}]`; supervisores editam o próprio departamento, mas só o admin nomeia supervisores | `department.manage` ou supervisor |
 
-## 4. Departamentos, filas e calendário
+## 4. Protocolos e mensagens (`tickets`)
 
-| Método | Rota | Descrição | Acesso |
+| Método | Rota | Descrição | Permissão |
 |---|---|---|---|
-| GET / POST | `/departments` | listar / criar | A (S/T leem os seus) |
-| GET / PATCH / DELETE | `/departments/:id` | regras de distribuição, horário, ativo | A |
-| PUT | `/departments/:id/members` | membros, papel (atendente/supervisor), especialidades | A, S |
-| GET / POST / PATCH | `/departments/:id/queues` | filas | A, S |
-| GET / POST / PATCH | `/business-hours` | expedientes | A |
-| GET / POST / PATCH / DELETE | `/holidays` | feriados, férias coletivas, recessos | A |
+| GET | `/tickets` | `view` (`mine`, `waiting`, `unassigned`, `in_progress`, `awaiting_customer`, `awaiting_internal`, `scheduled`, `closed`, `favorites`, `unread`, `all`), `q`, `departmentId`, `assigneeId`, `contactId`, `companyId`, `priority`, `status`, `from`, `to`, `cursor`, `limit` | escopo do usuário |
+| GET | `/tickets/counters` | contadores por visão | escopo |
+| POST | `/tickets` | abertura manual `{contactId, departmentId, companyId?, subject?, priority?, assignToMe?, makeCurrent?}` | `ticket.create` |
+| GET | `/tickets/:id` | detalhe + permissões do usuário sobre o protocolo (`reply`, `manage`, `claim`, `supervise`) e `windowOpen` (janela de 24 h) | escopo |
+| GET | `/tickets/:id/timeline` | mensagens, notas e eventos; `all=1` inclui protocolos anteriores do contato; `before` pagina | escopo |
+| GET | `/tickets/:id/history` | status, atribuições, transferências | escopo |
+| PATCH | `/tickets/:id` | assunto, tipo de solicitação, prioridade, empresa, etiquetas | responsável/supervisão |
+| POST | `/tickets/:id/claim` | assumir (corrida resolvida no banco: um vence, os demais recebem `409`) | `ticket.claim` |
+| POST | `/tickets/:id/assign` | `{userId}` | `ticket.assign` |
+| POST | `/tickets/:id/transfer` | `{toDepartmentId?, toUserId?, reason, note?}` | responsável/supervisão + `ticket.transfer` |
+| POST | `/tickets/:id/status` | `{status, reason?, scheduledFor?}` (transições validadas) | responsável/supervisão |
+| POST | `/tickets/:id/close` | `{reason, sendClosingMessage?, sendSurvey?}` | responsável/supervisão |
+| POST | `/tickets/:id/reopen` | `{reason}` | responsável/supervisão |
+| POST | `/tickets/:id/current` | define o protocolo que recebe as próximas mensagens do contato | responsável/supervisão |
+| PUT / DELETE | `/tickets/:id/favorite` | favoritar | escopo |
+| POST | `/tickets/:id/read` | marca como lido | escopo |
+| POST | `/tickets/:id/messages` | `{clientMessageId, body?, attachmentIds?, replyToId?}` → lista de mensagens criadas; identificação do atendente aplicada pelo servidor; `409` se a janela de 24 h estiver fechada | responsável ou intervenção (`ticket.intervene`) |
+| POST | `/tickets/:id/messages/template` | `{name, language, params[]}` modelo aprovado (fora da janela) | idem |
+| POST | `/messages/:id/retry` | reenviar mensagem com falha | idem |
+| POST | `/tickets/:id/notes` | `{body, kind: note\|help_request\|technical_guidance, mentions[], attachmentIds[]}` — **nunca enviadas ao WhatsApp** | escopo |
+| PATCH / DELETE | `/notes/:id` | autor (edição registrada) | autor |
 
-## 5. Clientes
+## 5. Anexos e arquivos
 
-| Método | Rota | Descrição | Acesso |
+| Método | Rota | Descrição | Permissão |
 |---|---|---|---|
-| GET | `/contacts?q=&tag=&companyId=` | busca por nome, telefone, CPF | A, S, T, U |
-| POST / PATCH / DELETE | `/contacts`, `/contacts/:id` | cadastro PF | A, S, T |
-| GET | `/contacts/:id/tickets` | histórico de protocolos (filtrado pelo acesso do usuário) | A, S, T, U |
-| GET | `/companies?q=` | busca por razão social, fantasia, CNPJ | A, S, T, U |
-| POST / PATCH / DELETE | `/companies`, `/companies/:id` | cadastro PJ, regime, carteira, responsáveis | A, S |
-| PUT | `/companies/:id/contacts` | vínculos contato↔empresa e escopos autorizados | A, S |
-| PUT | `/companies/:id/owners` | responsável fixo por departamento | A, S |
-| POST | `/contacts/import` | CSV (assíncrono, retorna `jobId`) | A |
+| POST | `/attachments?ticketId=` | multipart `file` (até `UPLOAD_MAX_MB`); tipo validado pelo conteúdo | escopo do protocolo |
+| GET | `/attachments/:id/url` | → `{url}` link assinado `/api/v1/files/:id?t=…` válido por `FILE_URL_TTL_SECONDS` (300 s); emissão auditada | escopo do protocolo |
+| GET | `/files/:id?t=` | download (assinatura HMAC + expiração); `Content-Disposition` seguro | link assinado |
 
-## 6. Central de atendimento
+## 6. Clientes (`contacts`)
 
-| Método | Rota | Descrição | Acesso |
+| Método | Rota | Descrição | Permissão |
 |---|---|---|---|
-| GET | `/tickets` | lista com `view=all\|mine\|waiting\|unassigned\|in_progress\|awaiting_customer\|awaiting_internal\|scheduled\|closed\|favorites\|unread`, `q` (cliente, telefone, CNPJ, protocolo), `departmentId`, `assigneeId`, `priority`, `from`, `to` | A, S, T, U |
-| GET | `/tickets/counters` | contadores por visão (para o menu) | A, S, T |
-| POST | `/tickets` | abertura manual (contato, empresa, assunto, departamento, prioridade) | A, S, T |
-| GET | `/tickets/:id` | detalhes + SLA + responsável | A, S, T, U |
-| PATCH | `/tickets/:id` | assunto, tipo, empresa, etiquetas, prioridade (`If-Match`) | A, S, responsável |
-| POST | `/tickets/:id/claim` | assumir protocolo da fila (`409` se outro assumiu) | A, S, T |
-| POST | `/tickets/:id/assign` | atribuir a um atendente | A, S |
-| POST | `/tickets/:id/transfer` | `{ toDepartmentId?, toQueueId?, toUserId?, reason, note? }` | A, S, responsável |
-| POST | `/tickets/:id/status` | `{ status, reason?, scheduledFor? }` | A, S, responsável |
-| POST | `/tickets/:id/close` | `{ reason, sendClosingMessage, sendSurvey }` | A, S, responsável |
-| POST | `/tickets/:id/reopen` | reabrir | A, S |
-| PUT / DELETE | `/tickets/:id/favorite` | favoritar (por usuário) | A, S, T |
-| POST | `/tickets/:id/read` | marca como lido | A, S, T |
-| GET | `/tickets/:id/timeline` | status, atribuições, transferências, SLA, mensagens de sistema | A, S, T, U |
-| POST | `/conversations/:id/current-ticket` | define o protocolo corrente da conversa | A, S, responsável |
+| GET | `/contacts?q&tagId&companyId&page` · `/contacts/:id` | pessoas (CPF, telefones, empresas, protocolos) | `contact.read` |
+| POST / PATCH | `/contacts`, `/contacts/:id` | `{name, cpf?, email?, notes?, phones[], tagIds?, marketingOptIn?}` (CPF e telefone validados) | `contact.write` |
+| DELETE | `/contacts/:id` | **anonimiza** (LGPD): nome “Contato excluído”, apaga CPF, e-mail, observações, telefones, vínculos e etiquetas; auditado | `contact.delete` |
+| POST | `/contacts/import` | CSV `nome;telefone;email;cpf;cnpj;razao_social` | `contact.import` |
+| GET | `/companies?q&page` · `/companies/:id` | empresas (CNPJ, regime, contatos, carteira) | `contact.read` |
+| POST / PATCH / DELETE | `/companies`, `/companies/:id` | CNPJ validado | `contact.write` / `contact.delete` |
+| PUT | `/companies/:id/contacts` | vínculos `[{contactId, role, scopes[], verified}]` | `contact.write` |
+| PUT | `/companies/:id/owners` | carteira: responsável por departamento | `contact.write` |
 
-### 6.1. Mensagens, anexos e notas
+## 7. Configurações
 
-| Método | Rota | Descrição | Acesso |
+| Método | Rota | Descrição | Permissão |
 |---|---|---|---|
-| GET | `/conversations/:id/messages?ticketId=&before=` | histórico cronológico paginado | A, S, T, U |
-| POST | `/tickets/:id/messages` | `{ clientMessageId, type, body?, attachmentId?, replyToId?, quickReplyId? }` → `202` | responsável, S/A com `ticket.intervene` |
-| POST | `/tickets/:id/messages/template` | envio de template aprovado (janela fechada) | responsável, S, A |
-| POST | `/messages/:id/retry` | reenviar mensagem `failed` | responsável, S, A |
-| POST | `/attachments` | upload: retorna URL pré-assinada de envio (`PUT` direto ao S3) + `attachmentId` | A, S, T |
-| GET | `/attachments/:id/url` | URL temporária de leitura (5 min), auditada | quem tem acesso ao protocolo |
-| GET / POST | `/tickets/:id/notes` | anotações internas, menções `@usuario`, pedido de apoio | A, S, T (U lê) |
-| PATCH / DELETE | `/notes/:id` | editar/remover em até 15 min (mantém histórico) | autor |
+| GET / PATCH | `/organization` | nome, fuso, prefixo do protocolo, `settings` (identificação, reabertura, pesquisa, 2FA por perfil, alerta de SLA, retenção) | escrita: `settings.manage` |
+| GET | `/auto-messages` | mensagens automáticas + variáveis disponíveis | autenticado |
+| PUT / DELETE | `/auto-messages/:key` | `{body, active}` / restaurar padrão | `settings.manage` |
+| POST | `/auto-messages/preview` | `{body}` → `{text, missing[]}` com dados de exemplo | autenticado |
+| GET / POST / PATCH | `/business-hours` | expedientes `{name, isDefault, intervals[{weekday,start,end}]}` | escrita: `settings.manage` |
+| GET / POST / DELETE | `/holidays` | feriados, recessos, férias coletivas (por organização ou departamento) | escrita: `settings.manage` |
+| GET / POST / PATCH / DELETE | `/sla-policies` | prazos de 1ª resposta e solução, horas úteis, pausas; DELETE desativa | escrita: `settings.manage` |
+| GET / POST / DELETE | `/tags` | etiquetas | escrita: `tag.manage` |
+| GET / POST / PATCH / DELETE | `/quick-replies` | respostas rápidas; escrita para admin ou supervisor do departamento (`quickreply.manage`) | ver descrição |
+| POST | `/quick-replies/:id/render?ticketId=` | texto com as variáveis do protocolo | escopo do protocolo |
 
-## 7. Configuração operacional
+## 8. WhatsApp, chatbot e integrações (`channels`)
 
-| Método | Rota | Descrição | Acesso |
+| Método | Rota | Descrição | Permissão |
 |---|---|---|---|
-| GET / POST / PATCH / DELETE | `/quick-replies` | por departamento, com variáveis | A, S (T lê) |
-| POST | `/quick-replies/:id/render?ticketId=` | pré-visualização com variáveis preenchidas | A, S, T |
-| GET / PUT | `/auto-messages/:key` | mensagens automáticas | A |
-| POST | `/auto-messages/:key/preview` | pré-visualização | A |
-| GET / PUT | `/channels/:id/bot-flow` | menu automático (versão nova a cada salvamento) | A |
-| GET / POST / PATCH | `/sla-policies` | políticas de SLA | A |
-| GET / POST / PATCH / DELETE | `/tags` | etiquetas | A, S |
+| GET | `/channels` | números (credenciais nunca retornadas; `webhookUrl` e `verifyToken` só com `channel.manage`) | autenticado |
+| POST / PATCH | `/channels`, `/channels/:id` | `{kind: whatsapp_cloud\|sandbox, name, displayPhone, externalPhoneId, wabaId, accessToken, appSecret, isDefault, status}` | `channel.manage` |
+| POST | `/channels/:id/rotate-webhook` | novo endereço e token do webhook | `channel.manage` |
+| GET / PUT | `/channels/:id/bot-flow` | chatbot `{enabled, maxAttempts, askCompany, options[{key,label,departmentId,human}]}` (opção humana obrigatória) | escrita: `settings.manage` |
+| GET | `/channels/:id/health` | último evento, erro, enviadas/recebidas/falhas em 24 h, eventos pendentes/falhos | `channel.manage` |
+| GET / POST | `/channels/:id/templates` · `/templates/sync` | modelos aprovados na Meta | sync: `channel.manage` |
+| POST | `/channels/:id/sandbox/inbound` | `{from, name?, text?, file?}` simula mensagem do cliente — **somente fora de produção** | `channel.manage` |
+| GET | `/webhooks/whatsapp/:key` | verificação da Meta (`hub.mode`, `hub.verify_token`, `hub.challenge`) | Meta |
+| POST | `/webhooks/whatsapp/:key` | eventos; assinatura `X-Hub-Signature-256` (HMAC do App Secret) obrigatória; grava o evento e responde `200` imediatamente | Meta |
+| GET | `/integrations/events?status=` · `/integrations/failed-messages` · `/integrations/queues` | monitoramento | `channel.manage` |
+| POST | `/integrations/events/:id/reprocess` | reprocessar evento com falha | `channel.manage` |
 
-## 8. Canais e WhatsApp
+## 9. Indicadores, relatórios, avaliações e auditoria (`reports`)
 
-| Método | Rota | Descrição | Acesso |
+| Método | Rota | Descrição | Permissão |
 |---|---|---|---|
-| GET / POST / PATCH | `/channels` | números conectados (credenciais nunca retornadas) | A |
-| GET | `/channels/:id/health` | estado, último webhook, erros recentes, qualidade do número | A |
-| POST | `/channels/:id/templates/sync` | sincroniza templates aprovados na Meta | A |
-| GET | `/channels/:id/templates` | lista templates | A, S, T |
-| GET | `/webhooks/whatsapp/:channelKey` | verificação (`hub.mode`, `hub.verify_token`, `hub.challenge`) | Meta |
-| POST | `/webhooks/whatsapp/:channelKey` | eventos (assinatura `X-Hub-Signature-256` obrigatória) | Meta |
-| GET | `/integrations/events?status=failed` | monitoramento de eventos e envios com falha | A |
-| POST | `/integrations/events/:id/reprocess` | reprocessar evento | A |
-
-## 9. Indicadores, relatórios, avaliações e auditoria
-
-| Método | Rota | Descrição | Acesso |
-|---|---|---|---|
-| GET | `/dashboard/summary?from&to&departmentId&userId&companyId` | totais, abertos, encerrados, aguardando, atrasados, TMPR, TMR, % SLA, transferências, satisfação, online | A, S (dptos autorizados) |
-| GET | `/dashboard/by-department`, `/dashboard/by-user`, `/dashboard/heatmap` | séries e mapa de demanda por hora | A, S |
-| POST | `/reports/exports` | `{ report, format: xlsx\|csv\|pdf, filters }` → `jobId` (respeita permissões, auditado) | A, S, U (se permitido) |
-| GET | `/reports/exports/:id` | situação + URL temporária | solicitante |
-| GET | `/surveys?…` | respostas da pesquisa | A, S |
-| PATCH | `/surveys/:id` | acompanhamento do supervisor (tratativa) | A, S |
-| GET | `/audit-logs?entityType&entityId&actorId&from&to` | trilha de auditoria | A, U |
-| GET | `/notifications`, `POST /notifications/read` | notificações do usuário | autenticado |
+| GET | `/dashboard?from&to&departmentId&userId` | totais, abertos, encerrados, aguardando, atrasados, TMPR, TMR, % SLA, transferências, satisfação, séries diárias, por departamento, por atendente, mapa de calor | `report.view` (supervisor: departamentos autorizados) |
+| GET | `/reports/tickets.csv` · `.xlsx` · `.pdf` | exportação com os mesmos filtros; auditada | `report.export` |
+| GET / PATCH | `/surveys`, `/surveys/:id` | avaliações; `{followUpNote}` registra a tratativa | `survey.manage` |
+| GET | `/audit-logs?entityType&entityId&actorId&action&from&to&before` | trilha (200 por página) | `audit.read` |
+| GET | `/audit-logs/verify` | verifica a cadeia de hashes → `{ok, checked, brokenAt?}` | `audit.read` |
+| GET / POST | `/notifications`, `/notifications/read` | notificações do usuário | autenticado |
 
 ## 10. Saúde
 
 | Método | Rota | Descrição |
 |---|---|---|
-| GET | `/health` | processo vivo (sem dependências) |
-| GET | `/ready` | Postgres, Redis e S3 acessíveis |
+| GET | `/health` | processo vivo |
+| GET | `/ready` | PostgreSQL, Redis e armazenamento acessíveis (`503` se algum falhar) |
 
-## 11. WebSocket (`wss://<domínio>/ws`, Socket.IO)
+## 11. Tempo real (Socket.IO em `wss://<domínio>/socket.io`)
 
-| Direção | Evento | Payload resumido |
-|---|---|---|
-| cliente → servidor | `subscribe` | `{ room: 'ticket:<id>' \| 'dept:<id>' }` (verificado por permissão) |
-| servidor → cliente | `message.created` / `message.status` | `{ ticketId, conversationId, message }` |
-| servidor → cliente | `ticket.created` / `ticket.updated` / `ticket.assigned` / `ticket.transferred` | `{ ticket }` |
-| servidor → cliente | `note.created` | `{ ticketId, note }` |
-| servidor → cliente | `typing` | `{ ticketId, userId }` (entre atendentes) |
-| servidor → cliente | `presence.changed` | `{ userId, status }` |
-| servidor → cliente | `sla.warning` / `sla.breached` | `{ ticketId, kind, dueAt }` |
-| servidor → cliente | `notification.created` | `{ notification }` |
-| servidor → cliente | `session.revoked` | força logout |
+- Autenticação pelo mesmo cookie de sessão; origem do handshake precisa ser `APP_URL` (ou `WS_EXTRA_ORIGINS`).
+- Ao conectar, o servidor inscreve o usuário nas salas permitidas: `user:<id>`, `dept:<id>` dos seus departamentos,
+  `org:<id>:all` (com `ticket.read_all`) e a fila sem departamento (membros do departamento padrão).
+- Os eventos de protocolo carregam **apenas identificadores** (nunca o conteúdo das mensagens); o cliente refaz a consulta REST correspondente (que reaplica as permissões).
+
+| Evento | Payload |
+|---|---|
+| `ticket.created`, `ticket.updated`, `ticket.assigned`, `ticket.transferred`, `ticket.read` | `{ ticketId }` |
+| `message.created`, `message.status`, `message.updated` | `{ ticketId, conversationId?, messageId? }` |
+| `note.created` | `{ ticketId }` |
+| `sla.warning`, `sla.breached` | `{ ticketId }` |
+| `presence.changed` | `{ userId, status }` |
+| `notification.created` | `{ type, title, body, ticketId }` (somente para o próprio usuário) |
+| `session.revoked` / `session.invalid` | força o logout no navegador |

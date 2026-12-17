@@ -1,8 +1,8 @@
 # Arquitetura — FORVANT Atendimento
 
-> **Status: PROPOSTA — aguardando aprovação.** Nenhuma alteração estrutural foi feita no código.
-> Este documento atende aos itens 1 a 3 e 8 da seção 26 da especificação.
-> Versão do documento: 0.1 · 17/12/2026
+> **Status: IMPLEMENTADO (v1.0).** Arquitetura aprovada e construída; este documento descreve o sistema como está no código.
+> Atende aos itens 1 a 3 e 8 da seção 26 da especificação.
+> Versão do documento: 1.0 · 17/12/2026
 
 Documentos relacionados: [SOFTWARE_DESIGN.md](SOFTWARE_DESIGN.md) (fluxos e regras) ·
 [DATABASE.md](DATABASE.md) (modelo ER) · [API.md](API.md) (endpoints) · [SECURITY.md](SECURITY.md) ·
@@ -10,9 +10,12 @@ Documentos relacionados: [SOFTWARE_DESIGN.md](SOFTWARE_DESIGN.md) (fluxos e regr
 
 ---
 
-## 1. Análise do repositório existente
+## 1. Análise do repositório original
 
-O repositório contém hoje o **ZapGestão** (commit `8a74640`), um protótipo funcional de atendimento via WhatsApp.
+> Registro histórico da análise feita antes da implementação. O ZapGestão foi movido para `legacy/zapgestao/`
+> e há um importador de dados (`pnpm --filter @forvant/api cli import-zapgestao <arquivo.sqlite>`).
+
+O repositório continha o **ZapGestão** (commit `8a74640`), um protótipo funcional de atendimento via WhatsApp.
 
 | Aspecto | Situação atual | Avaliação frente à especificação |
 |---|---|---|
@@ -45,10 +48,11 @@ modelo de dados, frontend). Adaptar incrementalmente custaria mais que construir
   modelos de página: **escritório** (trilho de ícones lateral recolhível), **portal** do cliente e **login**.
 - Tokens: verde `#0E8A5C` (principal), `#0A6F49`, `#072A20` (trilho), `#E4F6EC`; fundo `#F3F6F4`; coral `#F2704A`
   (contadores/vencido); cores de situação ok/alerta/erro/info; raios 10/14/18 px; fontes **Inter** (texto) e **Manrope** (títulos).
-- **Não possui modo escuro** — será necessário definir a paleta escura (proposta em [SOFTWARE_DESIGN.md §11](SOFTWARE_DESIGN.md#11-interface-e-identidade-visual)).
-- Uso proposto: os tokens viram variáveis CSS consumidas pelo tema do Tailwind e pelo shadcn/ui (`--primary` = verde
-  Forvant etc.), preservando a identidade sem duplicar componentes. A pele **escritório** é a base da Central de
-  Atendimento; a pele **portal** fica reservada para a futura consulta de protocolos pelo cliente.
+- **Não possuía modo escuro** — a paleta escura foi definida em `apps/web/app/styles/app.css` (`[data-tema="escuro"]`).
+- **Uso implementado:** o CSS do kit (`apps/web/app/styles/forvant-ui.css`) é usado diretamente, com as classes `fv-*`,
+  e complementado por `app.css` (classes `at-*`) para a Central de Atendimento. Ícones: sprite do kit
+  (`public/forvant-ui/icones.svg`) + `public/icones-extra.svg` no mesmo traço. A pele **escritório** é a base da
+  interface; a pele **portal** fica reservada para a futura consulta de protocolos pelo cliente.
 
 ---
 
@@ -104,84 +108,73 @@ flowchart LR
 
 ## 3. Stack
 
-| Camada | Tecnologia | Motivo |
+| Camada | Tecnologia | Observação |
 |---|---|---|
-| Linguagem | TypeScript (strict) em todo o projeto | tipos compartilhados entre front e back |
-| Monorepo | pnpm workspaces + Turborepo | builds e testes incrementais |
-| Frontend | Next.js 15 (App Router), React 19, Tailwind CSS 4, shadcn/ui, TanStack Query, socket.io-client, `next/font` (fontes auto-hospedadas) | spec §19 |
-| Backend | NestJS 11, `@nestjs/swagger`, `@nestjs/websockets` (Socket.IO + `@socket.io/redis-adapter`), `zod` para validação | spec §19 |
-| ORM | Prisma 6 + migrations versionadas; SQL bruto (`$queryRaw`) apenas para sequência de protocolos, locks e relatórios | spec §19 |
-| Banco | PostgreSQL 16 (`pg_trgm`, `unaccent`, `citext`) | busca por nome/CNPJ/telefone/protocolo |
-| Filas | BullMQ sobre Redis 7 | retentativas, backoff, jobs agendados (SLA) |
-| Arquivos | S3 compatível (MinIO em desenvolvimento) com URLs pré-assinadas | spec §19, §21 |
-| Autenticação | Sessões opacas em cookie `httpOnly` + Argon2id + TOTP (RFC 6238) | revogação imediata (ver SECURITY.md) |
-| Relatórios | `exceljs` (XLSX), CSV em stream, PDF via `@react-pdf/renderer` ou Playwright | spec §16 |
-| Testes | Vitest (unidade), Supertest + Testcontainers (integração com Postgres/Redis reais), Playwright (E2E) | spec §23 fase 6 |
-| Observabilidade | `pino` (logs JSON), `/health` e `/ready`, Bull Board (somente admin), métricas Prometheus opcionais | spec §18 "monitoramento" |
-| Infra | Docker, Docker Compose, Nginx, Let's Encrypt, Ubuntu 24.04 | spec §19 |
-
-> Versões exatas serão fixadas no `pnpm-lock.yaml` na Fase 1.
+| Linguagem | TypeScript (strict) em todo o projeto | Node.js 22 |
+| Monorepo | pnpm workspaces (`apps/api`, `apps/web`) | sem pacotes compartilhados na v1: os tipos do front ficam em `apps/web/lib/types.ts` |
+| Frontend | Next.js 15 (App Router, `output: standalone`), React 19, TanStack Query 5, socket.io-client, `next/font` (Inter e Manrope auto-hospedadas) | CSS do kit Forvant UI + `app.css`; sem Tailwind/shadcn (decisão ADR-007) |
+| Backend | NestJS 11, `@nestjs/swagger` (somente fora de produção, em `/api/docs`), Socket.IO + `@socket.io/redis-adapter` / `redis-emitter`, `zod` | dois processos: `api` e `worker` |
+| ORM | Prisma 6 + migrations versionadas; SQL bruto para sequência de protocolos, advisory locks e relatórios | `apps/api/prisma` |
+| Banco | PostgreSQL 16 (`pg_trgm` para busca por nome, CNPJ, telefone e protocolo) | |
+| Filas | BullMQ sobre Redis 7 | `inbound`, `outbound`, `media`, `maintenance` |
+| Arquivos | S3 compatível (MinIO na VPS) ou disco local em desenvolvimento (`STORAGE_DRIVER`) | download sempre pela API, por link assinado de 5 min (ver SECURITY.md) |
+| Autenticação | Sessões opacas em cookie `httpOnly` (`__Host-` em produção) + Argon2id + TOTP (RFC 6238) + códigos de recuperação | revogação imediata |
+| Relatórios | CSV em stream, `exceljs` (XLSX), `pdfkit` (PDF) | |
+| Testes | Vitest + Supertest contra PostgreSQL e Redis reais (banco `forvant_ci`), Playwright para verificação visual/E2E | `apps/api/test` |
+| Observabilidade | logs JSON do Nest em produção, `/api/v1/health` e `/api/v1/ready`, painel de integração (eventos com falha, filas) | |
+| Infra | Docker, Docker Compose, Nginx, Let's Encrypt (certbot), Ubuntu 24.04 | ver DEPLOYMENT.md |
 
 ---
 
-## 4. Estrutura do repositório proposta
+## 4. Estrutura do repositório
 
 ```
 forvant/
 ├── apps/
-│   ├── web/                    Next.js — Central de Atendimento, administração, dashboard
-│   │   └── src/{app,components,features,lib,styles}
-│   └── api/                    NestJS — dois entrypoints: main.ts (api) e worker.ts (worker)
-│       ├── prisma/             schema.prisma, migrations/, seed (somente desenvolvimento)
-│       └── src/
-│           ├── common/         guards, interceptors, filtros, contexto de tenant, auditoria
-│           ├── infra/          prisma, redis, filas, storage (S3), mailer, relógio
-│           └── modules/        um diretório por módulo (tabela abaixo)
-├── packages/
-│   ├── shared/                 schemas zod, enums, tipos de DTO e eventos WebSocket
-│   ├── ui/                     tokens Forvant + componentes shadcn customizados
-│   └── config/                 eslint, tsconfig, prettier
+│   ├── api/                    NestJS — dois entrypoints: src/main.ts (api) e src/worker.ts (worker)
+│   │   ├── Dockerfile
+│   │   ├── prisma/             schema.prisma, migrations/
+│   │   ├── src/common/         autenticação/guard, permissões, calendário útil, criptografia, templates, erros
+│   │   ├── src/infra/          prisma, redis, filas, storage (S3/local), mailer, auditoria encadeada, realtime
+│   │   ├── src/modules/        um diretório por módulo (tabela abaixo)
+│   │   ├── src/cli.ts          bootstrap da organização, seed de desenvolvimento, importação do ZapGestão
+│   │   └── test/               unidade, fluxo e segurança (integração)
+│   └── web/                    Next.js — Central de Atendimento, clientes, painel, configurações
+│       ├── Dockerfile
+│       ├── app/(auth)/         entrar, 2FA, primeiro acesso, recuperação de senha
+│       ├── app/(app)/          atendimentos, clientes, painel, configuracoes/[secao], perfil
+│       ├── components/         central/ (lista, chat, composer, dados do cliente), config/, UI comum
+│       └── lib/                cliente HTTP, sessão, tempo real, formatação, tipos
 ├── infra/
-│   ├── docker/                 Dockerfiles
-│   ├── nginx/                  configuração de produção
-│   └── backup/                 scripts de backup e teste de restauração
-├── legacy/zapgestao/           código atual, congelado (após aprovação)
-├── docker-compose.yml          desenvolvimento
-├── docker-compose.prod.yml     produção
+│   ├── nginx/forvant.conf.template   proxy reverso (TLS, WebSocket, limites)
+│   └── scripts/                init-letsencrypt.sh, backup.sh, restore.sh
+├── legacy/zapgestao/           código anterior, congelado
+├── docker-compose.yml          serviços de apoio para desenvolvimento
+├── docker-compose.prod.yml     produção (nginx, web, api, worker, postgres, redis, minio, certbot)
 └── *.md                        documentação
 ```
 
 ### 4.1. Módulos do backend
 
-| Módulo | Responsabilidade | Tabelas principais |
+| Módulo (`src/modules`) | Responsabilidade | Tabelas principais |
 |---|---|---|
-| `organizations` | tenants, configurações, marca (logo/cores) | organizations |
-| `auth` | login, sessões, 2FA, recuperação de senha | users, sessions |
-| `iam` | papéis, permissões, escopo por departamento (RBAC) | roles, permissions, role_permissions, user_permissions |
-| `users` | colaboradores, status de disponibilidade, assinatura, limite simultâneo | users, user_status_history |
-| `departments` | departamentos, filas, membros, supervisores, regras de distribuição | departments, department_users, queues |
-| `calendar` | horário comercial, feriados, recessos, cálculo de tempo útil | business_hours, holidays |
-| `contacts` | pessoas físicas e jurídicas, vínculos contato↔empresa, carteira | contacts, companies, contact_companies, contact_phones |
-| `channels` | números conectados, credenciais, abstração de provedor | channels |
-| `whatsapp` | adaptador da Cloud API: webhook, envio, mídia, templates, janela 24 h | webhook_events, message_templates |
-| `conversations` | relacionamento contato × canal, janela de atendimento | conversations |
-| `tickets` | protocolo, status, prioridade, linha do tempo, abertura/encerramento | tickets, protocol_sequences, ticket_status_history |
-| `messages` | mensagens, anexos, identificação do atendente, status de entrega | messages, attachments |
-| `routing` | distribuição (manual, round-robin, menor carga, disponibilidade, carteira, especialidade) | ticket_assignments, routing_state |
-| `transfers` | transferências com motivo, travas de resposta | ticket_transfers |
-| `bot` | menu automático e fluxos de triagem | bot_flows |
-| `automations` | mensagens automáticas configuráveis (abertura, identificação, transferência, encerramento, ausência) | auto_message_templates |
-| `quick-replies` | biblioteca com variáveis | quick_replies |
-| `notes` | anotações internas, menções, pedidos de apoio | internal_notes, note_mentions |
-| `sla` | políticas, cálculo de prazos, alertas | sla_policies, ticket_sla |
-| `notifications` | notificações internas em tempo real | notifications |
-| `surveys` | pesquisa de satisfação | satisfaction_surveys |
-| `reports` | dashboard, indicadores, exportações | views materializadas, export_jobs |
-| `audit` | trilha de auditoria imutável | audit_logs |
-| `realtime` | gateway WebSocket, salas, autorização de inscrição | — |
+| `auth` | login, sessões, 2FA, recuperação e troca de senha | users (hash do token de recuperação), sessions |
+| `users` | colaboradores, perfis (RBAC), permissões individuais, status, foto, escala | users, roles, department_users |
+| `departments` | departamentos (filas), membros, supervisores, especialidades, modo de distribuição | departments, department_users, routing_state |
+| `org` | organização, configurações, mensagens automáticas, bootstrap | organizations, auto_messages |
+| `settings` | expediente, feriados, SLA, etiquetas, respostas rápidas | business_hours, holidays, sla_policies, tags, quick_replies |
+| `contacts` | pessoas físicas e jurídicas, vínculos contato↔empresa, carteira, importação CSV, anonimização | contacts, contact_phones, companies, contact_companies, company_owners |
+| `channels` | números, credenciais cifradas, provedores (`WhatsAppCloudProvider`, `SandboxProvider`), chatbot, templates, monitoramento | channels, message_templates, webhook_events |
+| `webhooks` | recepção do webhook da Meta (verificação + assinatura HMAC) | webhook_events |
+| `tickets` | protocolo, estados, entrada (inbound), envio, distribuição, transferência, notas, SLA, controle de acesso | conversations, tickets, messages, ticket_status_history, ticket_assignments, ticket_transfers, ticket_favorites, internal_notes, protocol_sequences |
+| `attachments` | upload, armazenamento e links assinados | attachments |
+| `notifications` | notificações internas | notifications |
+| `reports` | dashboard, exportações, pesquisas de satisfação, auditoria | satisfaction_surveys, audit_logs |
+| `realtime` | gateway WebSocket (autenticação pelo cookie, verificação de origem, salas) | — |
+| `jobs` | processadores das filas e manutenção (SLA, agendados, retenção LGPD, limpeza) | — |
 
-Regra de dependência: módulos se comunicam por **serviços públicos** ou por **eventos de domínio** (`@nestjs/event-emitter`
-dentro do processo; BullMQ entre processos). Nenhum módulo acessa diretamente as tabelas de outro.
+Regra de dependência: controladores finos; regras nos serviços; acesso a protocolos sempre por `AccessService`
+(departamento, atribuição e permissão), que também é usado pelo gateway WebSocket.
 
 ---
 
@@ -211,13 +204,10 @@ interface ChannelProvider {
 
 | Fila | Produtor | Consumidor | Observações |
 |---|---|---|---|
-| `inbound` | webhook | worker | 1 job por `webhook_events.id` (`jobId` = id → deduplicação); ordenação por conversa via lock |
-| `outbound` | API (envio do atendente, automações) | worker | retentativa exponencial (5 tentativas, 2 s → 2 min); erros 4xx não retentáveis vão direto para falha |
-| `media` | worker (inbound) / API (upload) | worker | baixa da Meta → S3; calcula hash e tipo MIME real |
-| `sla` | job repetitivo a cada minuto | worker | marca vencidos e próximos do vencimento, notifica |
-| `notifications` | vários | worker | e-mail opcional, notificações internas |
-| `reports` | API | worker | exportações grandes (XLSX/PDF) com link temporário |
-| `maintenance` | agendado | worker | retenção LGPD, limpeza de sessões e eventos antigos |
+| `inbound` | webhook / simulador | worker | 1 job por `webhook_events.id` (`jobId` = id → deduplicação); ordenação por conversa via lock |
+| `outbound` | API (envio do atendente, automações) | worker | retentativa exponencial; erros não retentáveis vão direto para falha (botão “reenviar” na conversa) |
+| `media` | worker (inbound) | worker | baixa a mídia da Meta → storage; anexo passa de `pending` a `ready`/`failed` |
+| `maintenance` | agendador a cada minuto + diário | worker | alertas e vencimento de SLA, protocolos agendados, pesquisas expiradas, retenção LGPD, limpeza de sessões e eventos |
 
 **Ordem por conversa:** o processamento de um evento de entrada adquire `pg_advisory_xact_lock(hash(channel_id, wa_id))`
 dentro da transação. Isso serializa mensagens do mesmo cliente (evitando dois protocolos para uma rajada de mensagens)
@@ -234,8 +224,11 @@ aparecem no painel de monitoramento e geram notificação para administradores.
 - Autenticação do socket pelo mesmo cookie de sessão. **Toda inscrição em sala passa pelo mesmo verificador de permissão
   da API REST.**
 - Salas: `org:{id}`, `dept:{id}`, `user:{id}`, `ticket:{id}`.
-- Eventos (tipados em `packages/shared`): `message.created`, `message.status`, `ticket.created`, `ticket.updated`,
-  `ticket.assigned`, `ticket.transferred`, `note.created`, `presence.changed`, `sla.warning`, `notification.created`.
+- O handshake só é aceito se a origem for a de `APP_URL` (ou listada em `WS_EXTRA_ORIGINS`) — proteção contra
+  sequestro de WebSocket entre sites.
+- Eventos levam **somente identificadores** (nunca conteúdo de mensagem): `ticket.created`, `ticket.updated`,
+  `ticket.assigned`, `ticket.transferred`, `ticket.read`, `message.created`, `message.status`, `message.updated`,
+  `note.created`, `sla.warning`, `sla.breached`, `presence.changed`, `notification.created`, `session.revoked`.
 - O cliente usa os eventos para **invalidar/atualizar o cache** do TanStack Query; ao reconectar, refaz as consultas
   (sem depender de entrega garantida pelo socket).
 
@@ -273,15 +266,16 @@ transacional (recuperação de senha, notificações), domínio e DNS, Let's Enc
 
 ---
 
-## 10. Decisões pendentes de aprovação
+## 10. Decisões tomadas
 
-1. **Reescrita em novo projeto** (com ZapGestão movido para `legacy/`) em vez de evolução incremental do código atual.
-2. **Monorepo pnpm + Turborepo** com `apps/web`, `apps/api` (api + worker) e `packages/*`.
-3. **Sessões opacas** em vez de JWT (revogação imediata exigida pela seção 21).
-4. **Remover campanhas** do escopo v1 (R4).
-5. **Número de WhatsApp**: migrar o atual ou contratar um novo (R2).
-6. **Provedor S3** de produção (ex.: MinIO na própria VPS, Cloudflare R2, AWS S3 em `sa-east-1`, Backblaze B2).
-7. **Paleta do modo escuro** (SOFTWARE_DESIGN.md §11).
-8. **Isolamento por organização**: filtro obrigatório na aplicação desde a Fase 1 + Row Level Security no PostgreSQL na Fase 6.
+1. **Novo projeto** no mesmo repositório, com o ZapGestão congelado em `legacy/zapgestao/` e importador de dados.
+2. **Monorepo pnpm** com `apps/web` e `apps/api` (api + worker), sem Turborepo nem pacotes compartilhados na v1.
+3. **Sessões opacas** em cookie em vez de JWT (revogação imediata).
+4. **Campanhas fora do escopo v1** (R4).
+5. **Número de WhatsApp**: decisão do escritório na implantação (R2); o sistema suporta vários números.
+6. **Armazenamento**: MinIO na própria VPS, com backup junto do banco (`infra/scripts/backup.sh`).
+7. **Modo escuro** implementado com a paleta de `app.css`.
+8. **Isolamento por organização** por filtro obrigatório na aplicação (`organizationId` em toda consulta).
+   Row Level Security no PostgreSQL permanece como evolução (ROADMAP.md).
 
 Ver registros de decisão em [SOFTWARE_DESIGN.md §13](SOFTWARE_DESIGN.md#13-registro-de-decisões-adr).

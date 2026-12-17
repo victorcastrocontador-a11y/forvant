@@ -76,6 +76,9 @@ importers:
       pdfkit:
         specifier: ^0.21.0
         version: 0.21.0
+      prisma:
+        specifier: ^6.19.3
+        version: 6.19.3(typescript@5.9.3)
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -125,9 +128,6 @@ importers:
       '@types/supertest':
         specifier: ^7.2.1
         version: 7.2.1
-      prisma:
-        specifier: ^6.19.3
-        version: 6.19.3(typescript@5.9.3)
       supertest:
         specifier: ^7.3.2
         version: 7.3.2
