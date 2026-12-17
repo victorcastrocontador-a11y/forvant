@@ -1,29 +1,46 @@
-# ZapGestão
+# FORVANT Atendimento
 
-Plataforma de gestão de WhatsApp para escritórios: atendimento com vários atendentes, chatbot de triagem, contatos/CRM e campanhas.
-O número é conectado por QR Code, como no WhatsApp Web, usando a biblioteca [Baileys](https://github.com/WhiskeySockets/Baileys).
+Central de Atendimento e Gestão de Conversas via WhatsApp da **FORVANT Contabilidade Estratégica**:
+atendimento multiusuário e multidepartamental com protocolos, filas, transferências, SLA, anotações internas,
+dashboard gerencial e integração com a API oficial do WhatsApp (Cloud API).
 
-## Funcionalidades
+> **Situação: Fase 0 — arquitetura em aprovação.** A documentação abaixo descreve a solução proposta.
+> Nenhuma alteração estrutural no código será feita antes da aprovação (especificação, seção 26).
 
-- **Atendimento multiusuário**: caixa de entrada compartilhada e em tempo real, com filas por setor, atribuição, transferência entre atendentes, encerramento, anexos (imagem, áudio, vídeo, documento) e confirmação de leitura.
-- **Chatbot de triagem**: boas-vindas com menu numerado, envio para a fila do setor escolhido, mensagem fora do horário e mensagem de encerramento.
-- **Contatos / CRM**: etiquetas, observações, empresa, e-mail, importação de CSV e início de conversas a partir do cadastro.
-- **Campanhas**: envio para contatos por etiqueta, com variáveis (`{{primeiro_nome}}`, `{{empresa}}`...), variações aleatórias (`{Olá|Oi}`), intervalo aleatório entre envios, limite diário, pausa e retomada, e descadastro automático quando o contato responde **SAIR**.
-- **Respostas rápidas**: digite `/atalho` na conversa.
-- **Painel** com indicadores, **usuários** com perfis administrador/atendente e **login**.
+## Documentação
 
-## Como instalar
+| Documento | Conteúdo |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | análise do repositório, arquitetura, stack, módulos, riscos, decisões pendentes |
+| [SOFTWARE_DESIGN.md](SOFTWARE_DESIGN.md) | conceitos, fluxos de atendimento, regras de negócio, interface, critérios de aceite, ADRs |
+| [DATABASE.md](DATABASE.md) | modelo entidade-relacionamento, integridade, protocolo, índices, migração, retenção |
+| [API.md](API.md) | endpoints REST e eventos WebSocket |
+| [SECURITY.md](SECURITY.md) | autenticação, RBAC, LGPD, auditoria, checklist de produção |
+| [ROADMAP.md](ROADMAP.md) | backlog por fases |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | implantação em VPS, HTTPS, Meta, backups e restauração |
+| [CHANGELOG.md](CHANGELOG.md) | histórico de versões |
+| [.env.example](.env.example) | variáveis de ambiente |
 
-Pré-requisito: [Node.js 20 ou superior](https://nodejs.org).
+## Stack proposta
+
+Next.js · React · TypeScript · Tailwind CSS · shadcn/ui · NestJS · PostgreSQL · Prisma · Redis · BullMQ ·
+Socket.IO · S3 · Docker Compose · Nginx — com a identidade visual do kit **Forvant UI**.
+
+---
+
+## Sistema atual (ZapGestão)
+
+O código em `src/` e `public/` é o protótipo **ZapGestão** (Express + SQLite + Baileys), mantido em funcionamento até a
+migração. Pela proposta de arquitetura ele será movido para `legacy/zapgestao/` e seus dados migrados.
+
+> ⚠ O ZapGestão conecta o WhatsApp por QR Code (biblioteca Baileys), que **não é a API oficial** e viola os termos do
+> WhatsApp; o número pode ser banido. A especificação do FORVANT Atendimento veda esse modelo em produção.
 
 ```bash
 npm install
-npm start
+npm start          # http://localhost:3000
+npm test
 ```
-
-Abra http://localhost:3000. No primeiro acesso você cria a conta de administrador. Depois, vá em **Conexão › Gerar QR Code** e leia o código com o WhatsApp do escritório (*Dispositivos conectados › Conectar um dispositivo*).
-
-Variáveis de ambiente opcionais:
 
 | Variável | Padrão | Descrição |
 |---|---|---|
@@ -31,30 +48,7 @@ Variáveis de ambiente opcionais:
 | `DATA_DIR` | `./data` | Banco SQLite, sessão do WhatsApp e mídias |
 | `JWT_SECRET` | gerado em `data/secret` | Chave de assinatura do login |
 
-**Faça backup da pasta `data/`.** Ela guarda todo o histórico e a sessão conectada.
-
-### Deixar online para a equipe
-
-Para os atendentes acessarem de outros computadores, rode a plataforma num servidor ou num computador que fique ligado. Na rede do escritório, use `http://IP-DA-MÁQUINA:3000`. Para acesso pela internet, use uma VPS com HTTPS (por exemplo, Nginx ou Caddy como proxy reverso) e o [PM2](https://pm2.keymetrics.io/) para manter o processo rodando:
-
-```bash
-npm install -g pm2
-pm2 start src/server.js --name zapgestao
-pm2 save
-```
-
-## ⚠ Riscos da conexão não oficial
-
-A conexão por QR Code não é a API oficial e viola os termos do WhatsApp. O número pode ser **banido**, principalmente por disparos em massa. Para reduzir o risco:
-
-- use um número de WhatsApp Business já ativo há algum tempo, não um chip novo;
-- envie campanhas apenas para clientes que já conversam com o escritório;
-- comece com um limite baixo (30–50 envios por dia) e intervalos longos;
-- personalize as mensagens e use variações `{Olá|Oi|Bom dia}`.
-
-Se o volume crescer, migre para a [API oficial do WhatsApp Business (Cloud API)](https://developers.facebook.com/docs/whatsapp/cloud-api).
-
-## Estrutura
+Faça backup da pasta `data/`: ela guarda o histórico e a sessão conectada.
 
 ```
 src/server.js     API REST, login e Socket.IO
@@ -64,5 +58,5 @@ src/campaigns.js  fila de disparos com intervalos e limite diário
 src/store.js      contatos, conversas e mensagens
 src/db.js         esquema SQLite e configurações padrão
 public/           interface web (JavaScript puro)
-test/             testes do chatbot (npm test)
+test/             testes do chatbot
 ```
